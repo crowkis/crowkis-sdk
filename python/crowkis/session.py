@@ -380,10 +380,13 @@ class CallSession:
             self.counts["save_refused"] += 1
             return "refused:" + why
         try:
-            self.agent.learn(result.verdict.key, answer, ttl=result.verdict.ttl, segment=result.verdict.segment)
+            not_kept = self.agent.learn(result.verdict.key, answer, ttl=result.verdict.ttl, segment=result.verdict.segment)
         except Exception:  # noqa: BLE001 - a refused write must not end a call
             self.counts["save_refused"] += 1
             return "refused:write_failed"
+        if not_kept:
+            self.counts["save_refused"] += 1
+            return "refused:not_stored"
         self.counts["saved"] += 1
         return "saved"
 

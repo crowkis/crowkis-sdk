@@ -328,13 +328,18 @@ class CallSession {
     if (result.route !== SHARED || result.text !== null || !result.verdict) return "not_shared";
     const why = this.saveCheck(answer, result.verdict, result.frame);
     if (why) { this.counts.save_refused += 1; return "refused:" + why; }
+    let notKept;
     try {
-      await this.agent.learn(result.verdict.key, answer, {
+      notKept = await this.agent.learn(result.verdict.key, answer, {
         ttl: result.verdict.ttl ?? undefined, ...(result.verdict.segment ? { segment: result.verdict.segment } : {}),
       });
     } catch {
       this.counts.save_refused += 1;
       return "refused:write_failed";
+    }
+    if (notKept) {
+      this.counts.save_refused += 1;
+      return "refused:not_stored";
     }
     this.counts.saved += 1;
     return "saved";

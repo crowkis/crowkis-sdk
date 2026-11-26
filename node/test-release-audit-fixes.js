@@ -150,3 +150,60 @@ test("S15 control: an open connection is reused", async (t) => {
   await client.ping();
   assert.strictEqual(server.sockets.length, 1);
 });
+
+const NOT_KEPT = "a pinned answer already covers this question";
+
+test("S16: cset returns the server's not-stored reason, and nothing when kept", async (t) => {
+  const original = process.emitWarning;
+  process.emitWarning = () => {};
+  t.after(() => { process.emitWarning = original; });
+  for (const [reply, expected] of [[`+NOTSTORED ${NOT_KEPT}\r\n`, NOT_KEPT], ["+OK\r\n", undefined]]) {
+    const server = await fakeServer((args) => (args[0] === "CSET" ? reply : "_\r\n"));
+    const client = new CrowkisClient({ port: server.port, maxRetries: 0 });
+    t.after(() => { client.close(); server.close(); });
+    assert.strictEqual(await client.cset("q", "a"), expected);
+  }
+});
+
+test("S16: a voice answer the server did not keep is not reported as stored", async (t) => {
+  const { Agent } = require("./agent.js");
+  const { VoiceSession } = require("./voice.js");
+  const original = process.emitWarning;
+  process.emitWarning = () => {};
+  t.after(() => { process.emitWarning = original; });
+  for (const [reply, stored] of [[`+NOTSTORED ${NOT_KEPT}\r\n`, false], ["+OK\r\n", true]]) {
+    const server = await fakeServer((args) => (args[0] === "CSET" ? reply : "_\r\n"));
+    const client = new CrowkisClient({ port: server.port, tenant: "t1", maxRetries: 0 });
+    t.after(() => { client.close(); server.close(); });
+    const session = new VoiceSession(new Agent("bot", { client, tenant: "t1" }), { voice: "v1" });
+    const decision = await session.answer("What are your opening hours on weekdays?", async () => "We are open 9am to 5pm, Monday to Friday.");
+    assert.strictEqual(decision.stored, stored);
+    if (stored) assert.strictEqual(session._lastStored, "What are your opening hours on weekdays?");
+    else {
+      assert.match(decision.notStored, /pinned answer/);
+      assert.ok(!session._lastStored);
+    }
+  }
+});
+
+test("S16: CallSession and Chat report an answer the server did not keep as refused, not saved", async () => {
+  const { CallSession } = require("./session.js");
+  const { Chat } = require("./chat.js");
+  const { TurnFrame } = require("./turn.js");
+  const question = "How long does shipping take?";
+  const understander = { understand: () => TurnFrame.fromDict({ kind: "general", subject: "none", confidence: 0.9, question, question_type: "policy" }) };
+  const agent = (why) => ({
+    tenant: "t",
+    client: { async ctoolget() { return null; }, async ctoolset() {} },
+    async ask() { return { route: "expensive", answer: null, confidence: 0 }; },
+    async learn() { return why; },
+  });
+  const session = new CallSession(agent(NOT_KEPT), understander);
+  assert.strictEqual(await session.recordAnswer(await session.handle(question), "Shipping takes 3 to 5 days."), "refused:not_stored");
+  assert.strictEqual(session.counts.saved, 0);
+  const kept = new CallSession(agent(undefined), understander);
+  assert.strictEqual(await kept.recordAnswer(await kept.handle(question), "Shipping takes 3 to 5 days."), "saved");
+  const chat = new Chat(agent(NOT_KEPT), understander, { system: "You are Acme's assistant." });
+  const reply = await chat.turn("thread-1", [{ role: "user", content: question }], async () => "Shipping takes 3 to 5 days.");
+  assert.strictEqual(reply.outcome, "refused:not_stored");
+});

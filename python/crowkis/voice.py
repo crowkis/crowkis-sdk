@@ -6,7 +6,7 @@ import re
 import string
 import threading
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Union
 
 from .agent import Agent, _voice_addon_missing
 from .client import CrowkisError
@@ -2282,9 +2282,12 @@ class VoiceSession:
             return _Outcome("kept", "kept to this call: the answer was built from a tool's result")
         try:
             if _is_personal(text):
-                if (not self._tainted and not _is_non_answer(model_said) and not _unfinished(text)
-                        and self._learn_personal(keyed, model_said)):
+                kept = (not self._tainted and not _is_non_answer(model_said) and not _unfinished(text)
+                        and self._learn_personal(keyed, model_said))
+                if kept is True:
                     return _Outcome("template")
+                if kept:
+                    return _Outcome("not_saved", f"the server did not keep it: {kept}")
                 return _Outcome("private", "about this caller, with no declared value to make a shared answer shape from")
             if self._tainted:
                 self.not_shareable += 1
@@ -2298,7 +2301,9 @@ class VoiceSession:
             if _is_non_answer(model_said):
                 self.not_shareable += 1
                 return _Outcome("non_answer", "not saved: the answer asks back or does not answer")
-            self.agent.learn(keyed, model_said, ttl=self.ttl)
+            why = self.agent.learn(keyed, model_said, ttl=self.ttl)
+            if why:
+                return _Outcome("not_saved", f"the server did not keep it: {why}")
             self._last_stored = keyed
             return _Outcome("saved")
         except Exception as error:  # noqa: BLE001 — see docstring
@@ -2407,9 +2412,10 @@ class VoiceSession:
             return None
         return " || ".join(chain + [caller_said])
 
-    def _learn_personal(self, keyed: str, model_said: str) -> bool:
+    def _learn_personal(self, keyed: str, model_said: str) -> Union[bool, str]:
         """Store a personal answer as a shape. False when it cannot be made generic,
-        or when this session does not share templates."""
+        or when this session does not share templates; the server's reason when it
+        accepted the shape but did not keep it."""
         if not self.share_templates:
             self.uncacheable_personal += 1
             return False
@@ -2430,8 +2436,8 @@ class VoiceSession:
             and not _leaks(shaped, self.values)
             and not undeclared
         ):
-            self.agent.learn(keyed, shaped, ttl=self.ttl, template=True)
-            return True
+            why = self.agent.learn(keyed, shaped, ttl=self.ttl, template=True)
+            return why if why else True
         self.uncacheable_personal += 1
         return False
 

@@ -204,5 +204,80 @@ class S14FailedAudioStore(unittest.TestCase):
             Agent("bot", client=ReadFails()).speak("We open at nine.", lambda t: b"audio", voice="aria")
 
 
+
+NOT_KEPT = "a pinned answer already covers this question"
+
+
+def answering_cset(cset_reply):
+    def reply(args):
+        if args[0] == "CSET":
+            return cset_reply
+        return b"_\r\n"
+
+    return reply
+
+
+class S16NotStoredIsNotSaved(unittest.TestCase):
+    """+NOTSTORED <reason> is accepted but not kept: it must never read as saved."""
+
+    def run_server(self, cset_reply):
+        server = FakeServer(answering_cset(cset_reply))
+        self.addCleanup(server.close)
+        client = CrowkisClient(port=server.port, tenant="t1", max_retries=0)
+        self.addCleanup(client.close)
+        return client
+
+    def test_cset_returns_the_reason_and_none_when_kept(self):
+        self.assertEqual(self.run_server(b"+NOTSTORED " + NOT_KEPT.encode() + b"\r\n").cset("q", "a"), NOT_KEPT)
+        self.assertIsNone(self.run_server(b"+OK\r\n").cset("q", "a"))
+
+    def test_a_voice_answer_the_server_did_not_keep_is_not_saved(self):
+        from crowkis.agent import Agent
+        from crowkis.voice import VoiceSession
+
+        for reply, stored in ((b"+NOTSTORED " + NOT_KEPT.encode() + b"\r\n", False), (b"+OK\r\n", True)):
+            client = self.run_server(reply)
+            session = VoiceSession(Agent("bot", client=client, tenant="t1"), voice="v1")
+            decision = session.answer("What are your opening hours on weekdays?", lambda m: "We are open 9am to 5pm, Monday to Friday.")
+            self.assertEqual(decision.stored, stored)
+            if stored:
+                self.assertEqual(session._last_stored, "What are your opening hours on weekdays?")
+            else:
+                self.assertIn(NOT_KEPT, decision.not_stored)
+                self.assertIsNone(session._last_stored)
+
+    def test_call_session_and_chat_report_it_as_refused_not_saved(self):
+        from crowkis.chat import Chat
+        from crowkis.session import CallSession
+        from crowkis.turn import TurnFrame
+
+        question = "How long does shipping take?"
+        frame = {"kind": "general", "subject": "none", "confidence": 0.9, "question": question, "question_type": "policy"}
+
+        class Understand:
+            def understand(self, turn, state):
+                return TurnFrame.from_dict(frame)
+
+        class NotKept:
+            def __init__(self, why):
+                self.why = why
+
+            def ask(self, key, **kw):
+                return {"route": "expensive", "answer": None, "confidence": 0.0}
+
+            def learn(self, key, answer, ttl=None, template=False, segment=None):
+                return self.why
+
+        session = CallSession(NotKept(NOT_KEPT), Understand())
+        self.assertEqual(session.record_answer(session.handle(question), "Shipping takes 3 to 5 days."), "refused:not_stored")
+        self.assertEqual(session.counts["saved"], 0)
+        kept = CallSession(NotKept(None), Understand())
+        self.assertEqual(kept.record_answer(kept.handle(question), "Shipping takes 3 to 5 days."), "saved")
+
+        chat = Chat(NotKept(NOT_KEPT), Understand(), system="You are Acme's assistant.")
+        reply = chat.turn("thread-1", [{"role": "user", "content": question}], answer=lambda m: "Shipping takes 3 to 5 days.")
+        self.assertEqual(reply.outcome, "refused:not_stored")
+
+
 if __name__ == "__main__":
     unittest.main()

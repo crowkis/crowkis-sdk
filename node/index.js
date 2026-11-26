@@ -244,13 +244,14 @@ function extractParts(text) {
 const notStoredWarned = new Set();
 
 // CSET answers `NOTSTORED <reason>` when it kept nothing; the caller still has
-// its answer, so this is a warning, once per reason, never the answer itself.
+// its answer, so this is a warning, once per reason, and the reason is returned.
 function warnNotStored(reply) {
-  if (typeof reply !== "string" || !reply.startsWith("NOTSTORED")) return;
-  const reason = reply.slice("NOTSTORED".length).trim();
-  if (notStoredWarned.has(reason)) return;
+  if (typeof reply !== "string" || !reply.startsWith("NOTSTORED")) return undefined;
+  const reason = reply.slice("NOTSTORED".length).trim() || "no reason given";
+  if (notStoredWarned.has(reason)) return reason;
   notStoredWarned.add(reason);
   process.emitWarning(`crowkis: an answer was not cached: ${reason}`, "CrowkisWarning");
+  return reason;
 }
 
 const MULTI_REPLY_COMMANDS = new Set(["CROWKIS.STREAM", "SUBSCRIBE", "SSUBSCRIBE", "PSUBSCRIBE", "UNSUBSCRIBE", "SUNSUBSCRIBE", "PUNSUBSCRIBE"]);
@@ -449,7 +450,7 @@ class CrowkisClient {
     if (image) args.push("IMAGE", image);
     if (options.template) args.push("TEMPLATE");
     if (options.segment) args.push("SEGMENT", options.segment);
-    warnNotStored(await this.execute(...args));
+    return warnNotStored(await this.execute(...args));
   }
 
   async cget(query, options = {}) {

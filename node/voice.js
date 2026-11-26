@@ -2198,9 +2198,9 @@ class VoiceSession {
     if (keyed === null) return outcome("not_saved", "a follow-up with no earlier turn to key it on");
     try {
       if (isPersonal(text)) {
-        if (!this._tainted && !isNonAnswer(modelSaid) && !unfinished(text) && (await this._learnPersonal(keyed, modelSaid))) {
-          return outcome("template");
-        }
+        const kept = !this._tainted && !isNonAnswer(modelSaid) && !unfinished(text) && (await this._learnPersonal(keyed, modelSaid));
+        if (kept === true) return outcome("template");
+        if (kept) return outcome("not_saved", `the server did not keep it: ${kept}`);
         return outcome("private", "about this caller, with no declared value to make a shared answer shape from");
       }
       if (this._tainted) {
@@ -2219,7 +2219,8 @@ class VoiceSession {
         this.notShareable += 1;
         return outcome("non_answer", "not saved: the answer asks back or does not answer");
       }
-      await this.agent.learn(keyed, modelSaid, { ttl: this.ttl });
+      const why = await this.agent.learn(keyed, modelSaid, { ttl: this.ttl });
+      if (why) return outcome("not_saved", `the server did not keep it: ${why}`);
       this._lastStored = keyed;
       return outcome("saved");
     } catch (error) {
@@ -2336,7 +2337,7 @@ class VoiceSession {
   }
 
   // Store a personal answer as a shape. False when it cannot be made generic, or when
-  // this session does not share templates.
+  // this session does not share templates; the server's reason when it did not keep it.
   async _learnPersonal(keyed, modelSaid) {
     if (!this.shareTemplates) {
       this.uncacheablePersonal += 1;
@@ -2353,8 +2354,8 @@ class VoiceSession {
       readsOutDigits(outside, words) || EMAIL.test(outside) || identifies(outside, words) ||
       carriesCallContext(outside, keyed, earlier);
     if (this._hasValues() && slotNames(shaped).length && !leaks(shaped, this.values) && !undeclared) {
-      await this.agent.learn(keyed, shaped, { ttl: this.ttl, template: true });
-      return true;
+      const why = await this.agent.learn(keyed, shaped, { ttl: this.ttl, template: true });
+      return why || true;
     }
     this.uncacheablePersonal += 1;
     return false;

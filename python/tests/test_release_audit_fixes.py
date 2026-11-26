@@ -670,5 +670,19 @@ class S26BoundedLookupPools(unittest.TestCase):
         self.assertEqual(session._UNDERSTAND.submit(lambda a, b: a + b, 1, 2).result(timeout=5), 3)
 
 
+
+class ReleaseHelpMarksEnterprise(unittest.TestCase):
+    """help() says which commands a Free server refuses with ERR ENTERPRISE (checked on a 0.5.2 Free build)."""
+
+    def test_enterprise_only_lines_are_marked_and_free_ones_are_not(self):
+        from crowkis import _help
+
+        lines = {call: desc for _, items in _help._GROUPS for call, desc in items}
+        for call in lines:
+            enterprise = any(name in call for name in ("cpin", "cguard", "cbudget_", "ckeylimit_"))
+            self.assertEqual("(Enterprise)" in lines[call], enterprise, call)
+        self.assertIn("Enterprise", _help.render())
+
+
 if __name__ == "__main__":
     unittest.main()

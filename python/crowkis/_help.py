@@ -42,9 +42,9 @@ _GROUPS: List[Tuple[str, List[Tuple[str, str]]]] = [
     (
         "Quality & safety",
         [
-            ("client.cpin(query, answer)", "pin a curated answer that always wins"),
+            ("client.cpin(query, answer)", "pin a curated answer that always wins (Enterprise)"),
             ("client.cflag(query, bad_answer)", "mark a bad answer so it stops being served"),
-            ("client.cguard(text) / client.coutcheck(text)", "input / output safety checks"),
+            ("client.cguard(text) / client.coutcheck(text)", "input / output safety checks (Enterprise)"),
             ("client.cnotice_add(text, lasts=...)", "tell the cache something changed; answers it makes wrong are removed"),
             ("client.cdecision(query)", "what the decision engine concluded about a question"),
         ],
@@ -52,10 +52,10 @@ _GROUPS: List[Tuple[str, List[Tuple[str, str]]]] = [
     (
         "Cost & FinOps",
         [
-            ("client.cbudget_set(tenant, daily_usd=...)", "set a spend budget the gateway enforces"),
-            ("client.cbudget_get(tenant)", "current spend vs budget"),
-            ("client.cbudget_reset(tenant)", "zero a tenant's spend counters; limits stay"),
-            ("client.ckeylimit_set(tenant, rpm=...)", "per-tenant rate limits"),
+            ("client.cbudget_set(tenant, daily_usd=...)", "set a spend budget the gateway enforces (Enterprise)"),
+            ("client.cbudget_get(tenant)", "current spend vs budget (Enterprise)"),
+            ("client.cbudget_reset(tenant)", "zero a tenant's spend counters; limits stay (Enterprise)"),
+            ("client.ckeylimit_set(tenant, rpm=...)", "per-tenant rate limits (Enterprise)"),
         ],
     ),
     (
@@ -81,6 +81,7 @@ _INTRO = (
     "Crowkis — intelligent, Redis-compatible cache & memory for LLM apps and agents.\n"
     "Connect:  client = crowkis.CrowkisClient(tenant=\"my-app\")\n"
     "Docs:     https://crowkis.com\n"
+    "(Enterprise) marks commands a Free server refuses with ERR ENTERPRISE.\n"
 )
 
 

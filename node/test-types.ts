@@ -2,6 +2,23 @@
 import { Agent, Chat, ChatReply, Crowkis, CrowkisClient, LLMUnderstander, MemoryStore } from "@crowkis/client";
 import { CrowkisMemory } from "@crowkis/client/memory";
 import { CrowkisCache } from "@crowkis/client/langchain";
+import { Agent as SubpathAgent, voiceAddonMissing, waitForAudioStores } from "@crowkis/client/agent";
+import { TurnDecision, VoiceSession, warmFromCalls } from "@crowkis/client/voice";
+import { RealtimeAdapter, RealtimeGate } from "@crowkis/client/realtime";
+
+async function subpaths(): Promise<void> {
+  const agent = new SubpathAgent("support-bot", { tenant: "acme" });
+  const session = new VoiceSession(agent, { voice: "aria" });
+  const decision: TurnDecision = await session.decide("What are your opening hours?");
+  const refused: boolean = voiceAddonMissing(new Error("ERR ENTERPRISE Voice is an add-on"));
+  await waitForAudioStores();
+  await warmFromCalls(agent, [[["What are your hours?", "Nine to five."]]]);
+  const adapters: unknown[] = [RealtimeAdapter, RealtimeGate];
+  void decision;
+  void refused;
+  void adapters;
+}
+void subpaths;
 
 declare function myModel(prompt: string): Promise<string>;
 declare function complete(messages: Array<{ role: string; content: string }>): Promise<string>;

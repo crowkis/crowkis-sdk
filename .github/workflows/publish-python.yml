@@ -21,6 +21,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: Test
+        run: |
+          cd python
+          python -m pip install --upgrade pytest
+          PYTHONPATH=. python -m pytest -q
       - name: Build sdist + wheel
         run: |
           cd python

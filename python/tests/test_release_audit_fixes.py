@@ -1,8 +1,12 @@
 """Release audit of 26 Nov 2026 (S13 onward): each finding fails before its fix."""
 
+import pathlib
 import socket
 import threading
 import unittest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+IN_REPO = (REPO / "node" / "package.json").exists()
 
 from crowkis import CrowkisClient
 from crowkis.client import CrowkisError
@@ -337,6 +341,7 @@ class S19ServerDefaults(unittest.TestCase):
         self.assertEqual([kw.get("timeout") for _, kw in fake.calls], [5.0, 5.0, 5.0, 5.0, 2.5])
         self.assertEqual(fake.calls[0][1]["metadata"], (("x-crowkis-auth-token", "tok"),))
 
+    @unittest.skipUnless(IN_REPO, "needs the whole repository")
     def test_readmes_name_the_dashboard_port(self):
         import pathlib
 
@@ -682,6 +687,29 @@ class ReleaseHelpMarksEnterprise(unittest.TestCase):
             enterprise = any(name in call for name in ("cpin", "cguard", "cbudget_", "ckeylimit_"))
             self.assertEqual("(Enterprise)" in lines[call], enterprise, call)
         self.assertIn("Enterprise", _help.render())
+
+
+
+@unittest.skipUnless(IN_REPO, "needs the whole repository")
+class ReleasePackaging(unittest.TestCase):
+    def test_version_is_exposed_and_matches_the_node_package(self):
+        import json
+        import pathlib
+
+        import crowkis
+
+        root = pathlib.Path(__file__).resolve().parents[2]
+        self.assertEqual(crowkis.__version__, json.loads((root / "node" / "package.json").read_text())["version"])
+
+    def test_both_packages_ship_the_licence(self):
+        import json
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parents[2]
+        licence = (root / "LICENSE").read_text()
+        self.assertEqual((root / "python" / "LICENSE").read_text(), licence)
+        self.assertEqual((root / "node" / "LICENSE").read_text(), licence)
+        self.assertIn("LICENSE", json.loads((root / "node" / "package.json").read_text())["files"])
 
 
 if __name__ == "__main__":

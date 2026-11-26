@@ -54,6 +54,9 @@
     "memory.js",
     "langchain.d.ts",
     "memory.d.ts",
+    "agent.d.ts",
+    "voice.d.ts",
+    "realtime.d.ts",
     "grpc.js",
     "chat.js",
     "session.js",
@@ -62,10 +65,12 @@
     "turn.js",
     "callstate.js",
     "crowkis.proto",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "check": "node --check index.js",
+    "test": "node --test test-*.js",
     "typecheck": "tsc --noEmit --strict --module node16 --moduleResolution node16 --types node test-types.ts"
   },
   "devDependencies": {

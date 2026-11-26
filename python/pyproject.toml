@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crowkis"
-version = "0.5.2"
+dynamic = ["version"]
 description = "Official Python SDK for Crowkis — intelligent, Redis-compatible cache & memory for LLM apps and agents"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -33,6 +33,9 @@ all = ["langchain-core>=0.2", "openai>=1.0"]
 Homepage = "https://www.crowkis.com"
 Documentation = "https://www.crowkis.com/docs"
 Repository = "https://github.com/crowkis/crowkis-sdk"
+
+[tool.setuptools.dynamic]
+version = { attr = "crowkis.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["."]

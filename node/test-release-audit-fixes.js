@@ -207,3 +207,57 @@ test("S16: CallSession and Chat report an answer the server did not keep as refu
   const reply = await chat.turn("thread-1", [{ role: "user", content: question }], async () => "Shipping takes 3 to 5 days.");
   assert.strictEqual(reply.outcome, "refused:not_stored");
 });
+
+// Replies in order, the first CGET slow ones `slowMs` late, like a server busy on one command.
+async function slowFirstServer(slowMs) {
+  let chain = Promise.resolve();
+  return fakeServer((args, socket) => {
+    chain = chain.then(async () => {
+      if (args[1] === "slow") await new Promise((r) => setTimeout(r, slowMs));
+      if (!socket.destroyed) socket.write(bulk(`answer to ${args[0]} ${args[1]}`));
+    });
+  });
+}
+
+test("S17: one command timing out does not fail or re-send the others in flight", async (t) => {
+  const server = await slowFirstServer(300);
+  const client = new CrowkisClient({ port: server.port, timeoutMs: 200, maxRetries: 2, backoffBaseMs: 0 });
+  t.after(() => { client.close(); server.close(); });
+  await client.ping().catch(() => {});
+  const slow = client.execute("CGET", "slow");
+  await new Promise((r) => setTimeout(r, 150));
+  const write = client.execute("CSET", "q");
+  await assert.rejects(slow, /read timeout/);
+  assert.strictEqual(String(await write), "answer to CSET q");
+  assert.strictEqual(server.commands.filter((c) => c[0] === "CSET").length, 1, "the write was sent twice");
+  assert.strictEqual(server.commands.filter((c) => c[0] === "CGET").length, 1, "the timed-out command was sent again");
+  assert.strictEqual(String(await client.execute("CGET", "after")), "answer to CGET after");
+});
+
+test("S17 control: a server that never answers still times out, and the next call reconnects", async (t) => {
+  let answering = false;
+  const server = await fakeServer((args) => (answering ? "+PONG\r\n" : undefined));
+  const client = new CrowkisClient({ port: server.port, timeoutMs: 150, maxRetries: 0 });
+  t.after(() => { client.close(); server.close(); });
+  const started = Date.now();
+  await assert.rejects(client.execute("CGET", "q"), /timeout/);
+  assert.ok(Date.now() - started < 1000);
+  answering = true;
+  assert.strictEqual(await client.ping(), true);
+  assert.strictEqual(server.sockets.length, 2, "the silent connection was not replaced");
+});
+
+test("S17 control: when the server stops answering, the stuck connection is dropped without re-sending", async (t) => {
+  const server = await fakeServer(() => undefined);
+  const client = new CrowkisClient({ port: server.port, timeoutMs: 150, maxRetries: 2, backoffBaseMs: 0 });
+  t.after(() => { client.close(); server.close(); });
+  const first = client.execute("CGET", "a");
+  await new Promise((r) => setTimeout(r, 50));
+  const second = client.execute("CSET", "b");
+  await new Promise((r) => setTimeout(r, 50));
+  const third = client.execute("CSET", "c");
+  await assert.rejects(first, /timeout/);
+  await assert.rejects(second, /timeout|stopped answering/);
+  await assert.rejects(third, /timeout|stopped answering/);
+  assert.deepStrictEqual(server.commands.map((c) => c[1]), ["a", "b", "c"]);
+});

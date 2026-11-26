@@ -57,16 +57,29 @@ class RespReader {
   }
 
   async read() {
-    return this._parseOrWait();
+    return new Promise((resolve, reject) => this.wait(resolve, reject));
   }
 
-  _parseOrWait() {
+  // Settles at once when a reply is already buffered (null), else queues and returns the waiter.
+  wait(resolve, reject) {
     const parsed = this._parse();
     if (parsed) {
       this.buffer = this.buffer.subarray(parsed.offset);
-      return parsed.error ? Promise.reject(parsed.error) : Promise.resolve(parsed.value);
+      if (parsed.error) reject(parsed.error);
+      else resolve(parsed.value);
+      return null;
     }
-    return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
+    const waiter = { resolve, reject, abandoned: false };
+    this.waiters.push(waiter);
+    return waiter;
+  }
+
+  // The caller stopped waiting; the waiter keeps its place so its late reply is discarded, not
+  // handed to the next command.
+  abandon(waiter) {
+    waiter.abandoned = true;
+    waiter.resolve = () => {};
+    waiter.reject = () => {};
   }
 
   // Runs inside the socket's "data" listener, so nothing here may throw: an
@@ -254,6 +267,11 @@ function warnNotStored(reply) {
   return reason;
 }
 
+function notRetried(error) {
+  error.retryable = false;
+  return error;
+}
+
 const MULTI_REPLY_COMMANDS = new Set(["CROWKIS.STREAM", "SUBSCRIBE", "SSUBSCRIBE", "PSUBSCRIBE", "UNSUBSCRIBE", "SUNSUBSCRIBE", "PUNSUBSCRIBE"]);
 
 const NO_SERVER_TOKEN = /called without any password configured/i;
@@ -341,18 +359,28 @@ class CrowkisClient {
     });
   }
 
-  // A server that accepts and never answers must not hold a caller forever.
-  // The socket is dropped on timeout so a late reply cannot be read as the
-  // answer to the next command.
+  // A server that accepts and never answers must not hold a caller forever. A
+  // timed-out command is not sent again (it may have run) and does not fail the
+  // others in flight: its late reply is discarded. The socket is dropped when
+  // nothing else waits on it, or when an older command is still unanswered.
   _readWithin(ms) {
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        this.close();
-        reject(new CrowkisError("read timeout"));
+    const reader = this.reader;
+    return new Promise((resolve, reject) => {
+      const waiter = reader.wait(resolve, reject);
+      if (!waiter) return;
+      const timer = setTimeout(() => {
+        reader.abandon(waiter);
+        reject(notRetried(new CrowkisError("read timeout")));
+        const head = reader.waiters[0];
+        const stuck = head !== waiter && head.abandoned;
+        if (stuck || !reader.waiters.some((w) => !w.abandoned)) {
+          reader._reject(notRetried(new CrowkisError("the server stopped answering on this connection")));
+          if (this.reader === reader) this.close();
+        }
       }, ms);
+      waiter.resolve = (value) => { clearTimeout(timer); resolve(value); };
+      waiter.reject = (error) => { clearTimeout(timer); reject(error); };
     });
-    return Promise.race([this.reader.read(), timeout]).finally(() => clearTimeout(timer));
   }
 
   close() {
@@ -381,6 +409,7 @@ class CrowkisClient {
         return await this._readWithin(this.timeoutMs);
       } catch (error) {
         if (this.reader && this.reader.broken) this.close();
+        if (error.retryable === false) throw error;
         const busyMs = busyRetryMs(error);
         if (busyMs !== null && attempt < this.maxRetries) {
           await new Promise((r) => setTimeout(r, busyMs));

@@ -128,3 +128,25 @@ test("S14 control: a working store still caches the clip, and a read error still
   const readFails = { ...refusingStoreClient(), async ctoolget() { throw new CrowkisError("ERR boom"); } };
   await assert.rejects(new Agent("bot", { client: readFails }).speak("We open.", async () => Buffer.from("a"), { voice: "aria" }), /boom/);
 });
+
+test("S15: after the server closes an idle connection, the next call reconnects at once", async (t) => {
+  const server = await fakeServer((args, socket) => { socket.end("+PONG\r\n"); });
+  const client = new CrowkisClient({ port: server.port, maxRetries: 2, timeoutMs: 5000 });
+  t.after(() => { client.close(); server.close(); });
+  assert.strictEqual(await client.ping(), true);
+  await new Promise((r) => setTimeout(r, 100));
+  const started = Date.now();
+  assert.strictEqual(await client.ping(), true);
+  assert.ok(Date.now() - started < 1000, `the second call took ${Date.now() - started} ms`);
+  assert.strictEqual(server.commands.filter((c) => c[0] === "PING").length, 2, "the second PING went to a closed socket");
+});
+
+test("S15 control: an open connection is reused", async (t) => {
+  const server = await fakeServer(() => "+PONG\r\n");
+  const client = new CrowkisClient({ port: server.port, maxRetries: 0 });
+  t.after(() => { client.close(); server.close(); });
+  await client.ping();
+  await new Promise((r) => setTimeout(r, 50));
+  await client.ping();
+  assert.strictEqual(server.sockets.length, 1);
+});

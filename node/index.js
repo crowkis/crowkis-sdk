@@ -316,6 +316,9 @@ class CrowkisClient {
         clearTimeout(timer);
         this.socket = socket;
         this.reader = new RespReader(socket);
+        socket.once("close", () => {
+          if (this.socket === socket) this.close();
+        });
         if (!this.authToken) {
           resolve();
           return;

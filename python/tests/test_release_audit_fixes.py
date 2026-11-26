@@ -664,6 +664,7 @@ class S26BoundedLookupPools(unittest.TestCase):
             self.assertEqual(session.decide("What are your opening hours on weekdays?").action, "infer")
         waiting = pool._work_queue.qsize()
         gate.set()
+        pool.submit(lambda: None).result(timeout=30)  # the queue drains before the next test
         self.assertLessEqual(waiting, 1024, f"{waiting} lookups queued behind a hung cache")
 
     def test_lookups_still_run_and_answer_within_the_budget(self):

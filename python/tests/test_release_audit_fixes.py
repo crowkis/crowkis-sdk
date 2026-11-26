@@ -633,5 +633,42 @@ class S24TimedOutCommandsAreNotSentTwice(unittest.TestCase):
         self.assertTrue(client.ping())
 
 
+
+class S26BoundedLookupPools(unittest.TestCase):
+    """A hung cache or model must not grow the process-wide lookup queues without bound."""
+
+    def test_a_hung_cache_leaves_a_bounded_queue(self):
+        from crowkis import voice
+        from crowkis.agent import Agent
+        from crowkis.voice import VoiceSession
+
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        class Hung:
+            def cget_hit(self, query, **kwargs):
+                gate.wait(30)
+                return None
+
+            def __getattr__(self, name):
+                return lambda *a, **kw: None
+
+        session = VoiceSession(Agent("bot", client=Hung()), voice="v1", latency_budget_ms=1)
+        pool = getattr(voice._LOOKUPS, "_pool", voice._LOOKUPS)
+        for _ in range(1500):
+            self.assertEqual(session.decide("What are your opening hours on weekdays?").action, "infer")
+        waiting = pool._work_queue.qsize()
+        gate.set()
+        self.assertLessEqual(waiting, 1024, f"{waiting} lookups queued behind a hung cache")
+
+    def test_lookups_still_run_and_answer_within_the_budget(self):
+        from crowkis import voice
+
+        self.assertEqual(voice._LOOKUPS.submit(lambda: 42).result(timeout=5), 42)
+        from crowkis import session
+
+        self.assertEqual(session._UNDERSTAND.submit(lambda a, b: a + b, 1, 2).result(timeout=5), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

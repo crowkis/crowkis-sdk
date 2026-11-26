@@ -1729,7 +1729,28 @@ def _answers_after_but(lead: str) -> bool:
 # How many follow-ups back a turn may lean on before it is treated as unresolvable.
 _CHAIN_LIMIT = 6
 
-_LOOKUPS = concurrent.futures.ThreadPoolExecutor(max_workers=32, thread_name_prefix="crowkis-voice")
+class _BoundedPool:
+    """A thread pool that refuses work past `waiting` queued jobs, so a hung cache or model
+    cannot grow its queue forever. A refusal is a TimeoutError: every caller already treats
+    that as over budget."""
+
+    def __init__(self, workers: int, prefix: str, waiting: int = 1024) -> None:
+        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix=prefix)
+        self._slots = threading.BoundedSemaphore(workers + waiting)
+
+    def submit(self, fn: Callable, *args: object) -> concurrent.futures.Future:
+        if not self._slots.acquire(blocking=False):
+            raise concurrent.futures.TimeoutError("too many lookups already waiting")
+        try:
+            future = self._pool.submit(fn, *args)
+        except BaseException:
+            self._slots.release()
+            raise
+        future.add_done_callback(lambda _done: self._slots.release())
+        return future
+
+
+_LOOKUPS = _BoundedPool(32, "crowkis-voice")
 
 
 # What _record_model_turn did with an answer; the two that put it in the shared cache.

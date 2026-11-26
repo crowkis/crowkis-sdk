@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .callstate import IDENTITIES, CallState, word_digest
-from .voice import _instructs, _proper_nouns, _is_non_answer as is_non_answer, _tells_about_caller, _urgent, _words
+from .voice import _BoundedPool, _instructs, _proper_nouns, _is_non_answer as is_non_answer, _tells_about_caller, _urgent, _words
 from .turn import NOT_GENERAL_TYPES, TurnFrame
 from .understand import ReplayUnderstander, Understander
 from .verify import _FUNCTION, _NUMWORDS, AGENT, PERSONAL, SHARED, TASK, TOOLS, URGENT, RuleChecker, Verdict
@@ -110,8 +110,8 @@ def _private_words(text: str, frame: Optional[TurnFrame] = None) -> List[str]:
     return sorted(found | set(_names(text, frame)))
 MODES = ("full", "replay_only", "off")
 Message = Dict[str, str]
-_LOOKUPS = concurrent.futures.ThreadPoolExecutor(max_workers=16, thread_name_prefix="crowkis-call")
-_UNDERSTAND = concurrent.futures.ThreadPoolExecutor(max_workers=16, thread_name_prefix="crowkis-understand")
+_LOOKUPS = _BoundedPool(16, "crowkis-call")
+_UNDERSTAND = _BoundedPool(16, "crowkis-understand")
 _TRIM = string.punctuation + string.whitespace
 _EMAIL = re.compile(r"\S+@\S+")
 _LONG_DIGITS = re.compile(r"\d(?:[\s-]?\d){5,}")

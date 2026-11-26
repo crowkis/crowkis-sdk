@@ -23,6 +23,7 @@ from typing import (
     Iterable,
     List,
     Optional,
+    Sequence,
     Tuple,
     Union,
 )
@@ -107,6 +108,30 @@ def _encode(args: Iterable[BytesLike]) -> bytes:
     return b"".join(chunks)
 
 
+MULTI_REPLY_COMMANDS = frozenset(
+    {"CROWKIS.STREAM", "SUBSCRIBE", "SSUBSCRIBE", "PSUBSCRIBE", "UNSUBSCRIBE", "SUNSUBSCRIBE", "PUNSUBSCRIBE"}
+)
+
+
+def _refuse_multi_reply(args: Sequence[BytesLike]) -> None:
+    name = _b(args[0]).decode(errors="replace").upper() if args else ""
+    if name in MULTI_REPLY_COMMANDS:
+        raise CrowkisError(
+            f"{name} answers with several replies, which execute() and pipeline() cannot read "
+            "without handing them to later calls; use stream() for a streamed answer and a "
+            "pub/sub client for SUBSCRIBE"
+        )
+
+
+def _push_refused() -> CrowkisError:
+    error = CrowkisError(
+        "the server answered with a push frame (a multi-reply command); the connection was "
+        "dropped so no later call can read the rest; use stream() for a streamed answer"
+    )
+    error.retryable = False
+    return error
+
+
 def _read_line(reader: Any) -> bytes:
     line = reader.readline(MAX_LINE_BYTES)
     if not line.endswith(b"\r\n"):
@@ -148,7 +173,9 @@ def _read_frame(reader: Any) -> Any:
         data = _read_exact(reader, length)
         _read_exact(reader, 2)
         return CrowkisError(data.decode(errors="replace")) if prefix == b"!" else data
-    if prefix in (b"*", b"~", b">"):
+    if prefix == b">":
+        raise _push_refused()
+    if prefix in (b"*", b"~"):
         count = int(payload)
         if count < 0:
             return None
@@ -210,7 +237,9 @@ async def _aread_frame(reader: asyncio.StreamReader) -> Any:
         data = await reader.readexactly(length)
         await reader.readexactly(2)
         return CrowkisError(data.decode(errors="replace")) if prefix == b"!" else data
-    if prefix in (b"*", b"~", b">"):
+    if prefix == b">":
+        raise _push_refused()
+    if prefix in (b"*", b"~"):
         count = int(payload)
         if count < 0:
             return None
@@ -582,6 +611,7 @@ class CrowkisClient:
         return delay + random.uniform(0, delay * 0.1)
 
     def execute(self, *args: BytesLike) -> Any:
+        _refuse_multi_reply(args)
         frame = _encode(args)
         try:
             return self.execute_strict(frame)
@@ -625,9 +655,11 @@ class CrowkisClient:
             attempt += 1
 
     def pipeline(self, *commands: Iterable[BytesLike]) -> List[Any]:
-        batch = list(commands)
+        batch = [list(command) for command in commands]
         if not batch:
             return []
+        for command in batch:
+            _refuse_multi_reply(command)
         frame = b"".join(_encode(command) for command in batch)
         self._slots.acquire()
         try:
@@ -1762,6 +1794,7 @@ class AsyncCrowkisClient(CrowkisClient):
         self._agive(await self._atake())
 
     async def execute_async(self, *args: BytesLike) -> Any:
+        _refuse_multi_reply(args)
         frame = _encode(args)
         try:
             return await self.execute_async_strict(frame)
@@ -1806,9 +1839,11 @@ class AsyncCrowkisClient(CrowkisClient):
             attempt += 1
 
     async def pipeline_async(self, *commands: Iterable[BytesLike]) -> List[Any]:
-        batch = list(commands)
+        batch = [list(command) for command in commands]
         if not batch:
             return []
+        for command in batch:
+            _refuse_multi_reply(command)
         frame = b"".join(_encode(command) for command in batch)
         async with self._slots_async():
             try:

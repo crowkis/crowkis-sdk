@@ -169,18 +169,8 @@ class RespReader {
         }
         return { value: object, offset: cursor };
       }
-      case ">": {
-        const count = Number.parseInt(text, 10);
-        const items = [];
-        let cursor = line.offset;
-        for (let i = 0; i < count; i += 1) {
-          const parsed = this._parseValue(cursor);
-          if (!parsed) return null;
-          items.push(parsed.value);
-          cursor = parsed.offset;
-        }
-        return { value: items, offset: cursor };
-      }
+      case ">":
+        throw new CrowkisError("the server answered with a push frame (a multi-reply command); the connection was dropped so no later call can read the rest; use stream() for a streamed answer");
       default:
         throw new CrowkisError(`unexpected RESP frame: ${line.line.toString()}`);
     }
@@ -262,6 +252,8 @@ function warnNotStored(reply) {
   notStoredWarned.add(reason);
   process.emitWarning(`crowkis: an answer was not cached: ${reason}`, "CrowkisWarning");
 }
+
+const MULTI_REPLY_COMMANDS = new Set(["CROWKIS.STREAM", "SUBSCRIBE", "SSUBSCRIBE", "PSUBSCRIBE", "UNSUBSCRIBE", "SUNSUBSCRIBE", "PUNSUBSCRIBE"]);
 
 const NO_SERVER_TOKEN = /called without any password configured/i;
 
@@ -369,6 +361,10 @@ class CrowkisClient {
   }
 
   async execute(...args) {
+    const name = args.length ? toBuffer(args[0]).toString().toUpperCase() : "";
+    if (MULTI_REPLY_COMMANDS.has(name)) {
+      throw new CrowkisError(`${name} answers with several replies, which execute() cannot read without handing them to later calls; use stream() for a streamed answer and a pub/sub client for SUBSCRIBE`);
+    }
     // Retry connection-level failures with exponential backoff +
     // jitter. RESP-level errors (CrowkisError from a live reply) are
     // NOT retried — the server answered; retrying a rejected command

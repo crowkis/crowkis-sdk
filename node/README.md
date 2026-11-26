@@ -41,8 +41,9 @@ npm install @crowkis/client
 ## Run a Crowkis server
 
 ```bash
-docker run -d -p 6383:6383 -v "$(pwd)/.crow:/data/.crow" \
-  crowkis/crowkis:latest server --data /data/.crow
+docker run -d --name crowkis -p 127.0.0.1:6383:6383 -p 127.0.0.1:6384:6384 -e CROWKIS_PROTECTED_MODE=off -e CROWKIS_MANAGEMENT_BIND_HOST=0.0.0.0 -v crowkis-data:/data crowkis/crowkis:latest
+# Reachable from this machine only. To serve other machines, publish 6383 and set
+# -e CROWKIS_AUTH_TOKEN=<a long random secret> instead of CROWKIS_PROTECTED_MODE=off.
 ```
 
 The server listens on `6383` (cache/RESP), `6384` (dashboard/HTTP), and `6385` (gRPC).

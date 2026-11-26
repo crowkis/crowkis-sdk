@@ -43,7 +43,7 @@ That's it — no token stored anywhere. (First check `crowkis` is free on pypi.o
 ## 3. Every release: cut a version
 
 1. Bump the version in **both**:
-   - `python/pyproject.toml` → `version = "0.5.2"`
+   - `python/crowkis/__init__.py` → `__version__ = "0.5.2"` (pyproject reads it from there)
    - `node/package.json` → `"version": "0.5.2"`
 2. Commit + push:
    ```bash

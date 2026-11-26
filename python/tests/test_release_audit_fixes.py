@@ -473,5 +473,43 @@ class S21ToolStoreRefused(unittest.TestCase):
         self.assertEqual(agent.tool(lambda city: {"t": 99}, name="weather")("Oslo"), {"city": "Oslo", "t": 5})
 
 
+
+class S22AsyncClientAcrossEventLoops(unittest.TestCase):
+    """One AsyncCrowkis used from a second event loop (asyncio.run twice) still works."""
+
+    def test_a_second_event_loop_gets_its_own_connections(self):
+        import asyncio
+
+        from crowkis import AsyncCrowkisClient
+
+        server = FakeServer(lambda args: bulk("answer to " + args[1]))
+        self.addCleanup(server.close)
+        client = AsyncCrowkisClient(port=server.port, max_retries=0)
+
+        async def one(q):
+            return await client.execute_async("CGET", q)
+
+        self.assertEqual(asyncio.run(one("a")), b"answer to a")
+        self.assertEqual(asyncio.run(one("b")), b"answer to b")
+        self.assertEqual(asyncio.run(one("c")), b"answer to c")
+
+    def test_one_loop_still_reuses_its_connection(self):
+        import asyncio
+
+        from crowkis import AsyncCrowkisClient
+
+        server = FakeServer(lambda args: bulk("answer to " + args[1]))
+        self.addCleanup(server.close)
+        client = AsyncCrowkisClient(port=server.port, max_retries=0)
+
+        async def many():
+            replies = [await client.execute_async("CGET", q) for q in ("a", "b", "c")]
+            await client.aclose()
+            return replies
+
+        self.assertEqual(asyncio.run(many()), [b"answer to a", b"answer to b", b"answer to c"])
+        self.assertEqual(sum(1 for c in server.commands if c[0] == "HELLO"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

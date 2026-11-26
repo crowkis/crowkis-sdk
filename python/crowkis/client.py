@@ -1735,8 +1735,24 @@ class AsyncCrowkisClient(CrowkisClient):
         super().__init__(*args, **kwargs)
         self._apool: List[_AsyncConn] = []
         self._aslots: Optional[asyncio.Semaphore] = None
+        self._aloop: Optional[asyncio.AbstractEventLoop] = None
+
+    def _bind_loop(self) -> None:
+        """Connections and the semaphore belong to one event loop; a new loop
+        (asyncio.run again) starts with its own, and the old ones are dropped."""
+        loop = asyncio.get_running_loop()
+        if self._aloop is loop:
+            return
+        stale, self._apool = self._apool, []
+        for conn in stale:
+            try:
+                conn.writer.transport.abort()
+            except (RuntimeError, OSError, AttributeError):
+                pass
+        self._aloop, self._aslots = loop, None
 
     def _slots_async(self) -> asyncio.Semaphore:
+        self._bind_loop()
         if self._aslots is None:
             self._aslots = asyncio.Semaphore(self.pool_size)
         return self._aslots
@@ -1762,6 +1778,7 @@ class AsyncCrowkisClient(CrowkisClient):
         return conn
 
     async def _atake(self) -> _AsyncConn:
+        self._bind_loop()
         while self._apool:
             conn = self._apool.pop()
             if not conn.reader.at_eof():

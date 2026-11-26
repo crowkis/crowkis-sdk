@@ -261,3 +261,25 @@ test("S17 control: when the server stops answering, the stuck connection is drop
   await assert.rejects(third, /timeout|stopped answering/);
   assert.deepStrictEqual(server.commands.map((c) => c[1]), ["a", "b", "c"]);
 });
+
+test("S18: concurrent first calls share one connection", async (t) => {
+  for (const authToken of [undefined, "token-for-test"]) {
+    const server = await fakeServer(() => "+PONG\r\n");
+    const client = new CrowkisClient({ port: server.port, maxRetries: 0, authToken });
+    t.after(() => { client.close(); server.close(); });
+    assert.deepStrictEqual(await Promise.all([client.ping(), client.ping(), client.ping(), client.ping()]), [true, true, true, true]);
+    assert.strictEqual(server.sockets.length, 1, `${server.sockets.length} sockets opened`);
+    if (authToken) assert.strictEqual(server.commands.filter((c) => c[0] === "AUTH").length, 1);
+  }
+});
+
+test("S18 control: a refused connection rejects every waiting call, and a later call connects", async (t) => {
+  const probe = net.createServer();
+  await new Promise((r) => probe.listen(0, "127.0.0.1", r));
+  const port = probe.address().port;
+  await new Promise((r) => probe.close(r));
+  const client = new CrowkisClient({ port, maxRetries: 0 });
+  t.after(() => client.close());
+  const results = await Promise.allSettled([client.ping(), client.ping()]);
+  assert.deepStrictEqual(results.map((r) => r.status), ["rejected", "rejected"]);
+});

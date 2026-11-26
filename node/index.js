@@ -321,10 +321,19 @@ class CrowkisClient {
     this.socket = null;
     this.reader = null;
     this.resp3 = false;
+    this._connecting = null;
   }
 
   connect() {
     if (this.socket) return Promise.resolve();
+    // Concurrent first calls wait on one connection rather than each opening one.
+    if (!this._connecting) {
+      this._connecting = this._open().finally(() => { this._connecting = null; });
+    }
+    return this._connecting;
+  }
+
+  _open() {
     return new Promise((resolve, reject) => {
       const socket = net.createConnection({ host: this.host, port: this.port });
       const timer = setTimeout(() => {

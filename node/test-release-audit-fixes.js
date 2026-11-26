@@ -32,6 +32,7 @@ function fakeServer(reply) {
           for (let i = 0; i < count; i += 1) args.push(lines[2 + i * 2]);
           buffer = lines.slice(1 + count * 2).join("\r\n");
           commands.push(args);
+          if (args[0] === "HELLO") socket.resp3 = args[1] === "3";
           const out = args[0] === "HELLO" ? "%0\r\n" : args[0] === "AUTH" ? "+OK\r\n" : reply(args, socket);
           if (typeof out === "string") socket.write(out);
         }
@@ -379,4 +380,32 @@ test("S23: the not-stored reasons remembered for warnings are capped at 64", asy
   await client.cset("q", "a");
   await client.cset("q", "a");
   assert.strictEqual(warnings.filter((w) => w.includes("past the cap")).length, 2, "a reason past the cap was remembered");
+});
+
+test("S25: a retry that reconnects after HELLO 3 stays on RESP3, so a hit is read as a hit", async (t) => {
+  let dropped = false;
+  const server = await fakeServer((args, socket) => {
+    if (args[0] !== "CGET") return "+OK\r\n";
+    if (!dropped) { dropped = true; socket.destroy(); return undefined; }
+    return socket.resp3
+      ? `%2\r\n${bulk("response")}${bulk("Paris.")}${bulk("confidence")},0.97\r\n`
+      : `*4\r\n${bulk("response")}${bulk("Paris.")}${bulk("confidence")}${bulk("0.97")}`;
+  });
+  const client = new CrowkisClient({ port: server.port, maxRetries: 2, backoffBaseMs: 0 });
+  t.after(() => { client.close(); server.close(); });
+  const hit = await client.cgetHit("What is the capital of France?");
+  assert.ok(hit, "the hit was read as a miss");
+  assert.strictEqual(hit.text, "Paris.");
+  assert.strictEqual(hit.confidence, 0.97);
+  assert.strictEqual(server.commands.filter((c) => c[0] === "HELLO").length, 2);
+});
+
+test("S25 control: a client that never asked for RESP3 does not send HELLO", async (t) => {
+  const server = await fakeServer(() => "+PONG\r\n");
+  const client = new CrowkisClient({ port: server.port, maxRetries: 0 });
+  t.after(() => { client.close(); server.close(); });
+  await client.ping();
+  client.close();
+  await client.ping();
+  assert.strictEqual(server.commands.filter((c) => c[0] === "HELLO").length, 0);
 });

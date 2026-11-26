@@ -348,14 +348,22 @@ class CrowkisClient {
         socket.once("close", () => {
           if (this.socket === socket) this.close();
         });
+        const reader = this.reader;
+        // Once RESP3 was asked for, every new connection speaks it, so a retry
+        // reads the same reply shapes; an old server's refusal leaves RESP2, as in Python.
+        const hello = () => {
+          if (!this.resp3) return resolve();
+          socket.write(encode(["HELLO", "3"]));
+          return reader.read().then(() => resolve(), () => resolve());
+        };
         if (!this.authToken) {
-          resolve();
+          hello();
           return;
         }
         socket.write(encode(["AUTH", this.authToken]));
         // A refused AUTH must not leave an unauthenticated socket behind for
         // the next command to use.
-        this.reader.read().then(resolve, (error) => {
+        reader.read().then(hello, (error) => {
           this.close();
           reject(NO_SERVER_TOKEN.test(error.message)
             ? new CrowkisError("the server has no CROWKIS_AUTH_TOKEN set; remove authToken or set the same token on the server")
@@ -398,7 +406,6 @@ class CrowkisClient {
       this.socket.destroy();
       this.socket = null;
       this.reader = null;
-      this.resp3 = false;
     }
   }
 

@@ -275,6 +275,8 @@ export interface CrowkisGrpcClientOptions {
   authToken?: string;
   protoPath?: string;
   credentials?: unknown;
+  /** Deadline for each unary call (default 5000). */
+  timeoutMs?: number;
 }
 
 export class CrowkisGrpcClient {

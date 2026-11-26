@@ -283,3 +283,48 @@ test("S18 control: a refused connection rejects every waiting call, and a later 
   const results = await Promise.allSettled([client.ping(), client.ping()]);
   assert.deepStrictEqual(results.map((r) => r.status), ["rejected", "rejected"]);
 });
+
+// Stands in for @grpc/grpc-js and @grpc/proto-loader, which are optional peers.
+function withFakeGrpc(t) {
+  const Module = require("node:module");
+  const seen = { targets: [], calls: [] };
+  class Metadata { constructor() { this.map = {}; } set(k, v) { this.map[k] = v; } }
+  class CrowkisCache {
+    constructor(target) { seen.targets.push(target); }
+    close() {}
+  }
+  for (const method of ["Get", "Set", "Stats", "Invalidate"]) {
+    CrowkisCache.prototype[method] = function (...args) { seen.calls.push({ method, args }); args[args.length - 1](null, {}); };
+  }
+  const fakes = {
+    "@grpc/grpc-js": { Metadata, credentials: { createInsecure: () => ({}) }, loadPackageDefinition: () => ({ crowkis: { v1: { CrowkisCache } } }) },
+    "@grpc/proto-loader": { loadSync: () => ({}) },
+  };
+  const load = Module._load;
+  Module._load = function (request, ...rest) { return fakes[request] || load.call(this, request, ...rest); };
+  t.after(() => { Module._load = load; });
+  return seen;
+}
+
+test("S19: admin and gRPC default to the server's ports, gRPC calls carry a deadline, the token is not printed", async (t) => {
+  const { CrowkisAdmin } = require("./index.js");
+  assert.strictEqual(new CrowkisAdmin().baseUrl, "http://127.0.0.1:6384");
+  const seen = withFakeGrpc(t);
+  const { CrowkisGrpcClient } = require("./grpc.js");
+  const client = new CrowkisGrpcClient({ authToken: "grpc-secret-token" });
+  assert.ok(!JSON.stringify(client).includes("grpc-secret-token"));
+  assert.ok(!Object.keys(client).includes("authToken"));
+  const before = Date.now();
+  await client.get("q");
+  await client.set("q", "a");
+  await client.stats();
+  await new CrowkisGrpcClient({ target: "10.0.0.5:7000", timeoutMs: 2500 }).invalidate();
+  assert.deepStrictEqual(seen.targets, ["127.0.0.1:6385", "10.0.0.5:7000"]);
+  const deadlines = seen.calls.map(({ args }) => args[args.length - 2].deadline);
+  for (const [i, ms] of [5000, 5000, 5000, 2500].entries()) {
+    assert.ok(deadlines[i] instanceof Date || typeof deadlines[i] === "number", `call ${i} has no deadline`);
+    const left = Number(deadlines[i]) - before;
+    assert.ok(left >= ms - 200 && left <= ms + 1000, `call ${i} deadline ${left} ms`);
+  }
+  assert.strictEqual(seen.calls[0].args[1].map["x-crowkis-auth-token"], "grpc-secret-token");
+});

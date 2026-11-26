@@ -25,7 +25,7 @@ function loadCrowkisGrpc(options = {}) {
 
 class CrowkisGrpcClient {
   constructor(options = {}) {
-    const target = options.target || "127.0.0.1:6381";
+    const target = options.target || "127.0.0.1:6385";
     const api = loadCrowkisGrpc(options);
     let credentials;
     if (options.credentials) {
@@ -35,7 +35,9 @@ class CrowkisGrpcClient {
       credentials = grpc.credentials.createInsecure();
     }
     this.client = new api.CrowkisCache(target, credentials);
-    this.authToken = options.authToken;
+    // Not enumerable: logging or JSON.stringify of a client must not print it.
+    Object.defineProperty(this, "authToken", { value: options.authToken, enumerable: false, writable: true });
+    this.timeoutMs = options.timeoutMs || 5000;
   }
 
   metadata() {
@@ -47,7 +49,7 @@ class CrowkisGrpcClient {
   }
 
   get(query, options = {}) {
-    return unary(this.client, "Get", request(query, options), this.metadata());
+    return unary(this.client, "Get", request(query, options), this.metadata(), this.timeoutMs);
   }
 
   set(query, response, options = {}) {
@@ -63,6 +65,7 @@ class CrowkisGrpcClient {
         image: options.image ? toBuffer(options.image) : Buffer.alloc(0),
       },
       this.metadata(),
+      this.timeoutMs,
     );
   }
 
@@ -71,11 +74,11 @@ class CrowkisGrpcClient {
   }
 
   stats() {
-    return unary(this.client, "Stats", {}, this.metadata());
+    return unary(this.client, "Stats", {}, this.metadata(), this.timeoutMs);
   }
 
   invalidate(options = {}) {
-    return unary(this.client, "Invalidate", { tenant: options.tenant || "" }, this.metadata());
+    return unary(this.client, "Invalidate", { tenant: options.tenant || "" }, this.metadata(), this.timeoutMs);
   }
 
   close() {
@@ -83,11 +86,12 @@ class CrowkisGrpcClient {
   }
 }
 
-function unary(client, method, payload, metadata) {
+function unary(client, method, payload, metadata, timeoutMs) {
   return new Promise((resolve, reject) => {
     const callback = (error, response) => (error ? reject(error) : resolve(response));
-    if (metadata) client[method](payload, metadata, callback);
-    else client[method](payload, callback);
+    const options = { deadline: new Date(Date.now() + timeoutMs) };
+    if (metadata) client[method](payload, metadata, options, callback);
+    else client[method](payload, options, callback);
   });
 }
 

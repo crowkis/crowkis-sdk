@@ -289,7 +289,7 @@ cache = Crowkis(
     tenant="my-app",
     token=token,                          # auth_token= still works
 )
-admin = CrowkisAdmin("http://127.0.0.1:6380", token=token)
+admin = CrowkisAdmin("http://127.0.0.1:6384", token=token)
 ```
 
 `CrowkisAdmin(api_key=...)` still works exactly as before (sent as `X-Crowkis-Api-Key`, which

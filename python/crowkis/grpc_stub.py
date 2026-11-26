@@ -40,13 +40,16 @@ class CrowkisGrpcStub:
     keeps it optional so RESP users do not need gRPC dependencies.
     """
 
-    def __init__(self, target: str = "127.0.0.1:6381", *, auth_token: Optional[str] = None) -> None:
+    def __init__(
+        self, target: str = "127.0.0.1:6385", *, auth_token: Optional[str] = None, timeout: float = 5.0
+    ) -> None:
         try:
             import grpc  # type: ignore
         except ImportError as exc:
             raise RuntimeError("CrowkisGrpcStub requires `pip install grpcio`") from exc
 
         self._grpc = grpc
+        self.timeout = timeout
         self._channel = grpc.insecure_channel(target)
         metadata = ()
         if auth_token:
@@ -80,22 +83,23 @@ class CrowkisGrpcStub:
         )
 
     def get(self, query: BytesLike, **kwargs):
-        return self._get({"query": _b(query), **kwargs}, metadata=self._metadata)
+        return self._get({"query": _b(query), **kwargs}, metadata=self._metadata, timeout=self.timeout)
 
     def set(self, query: BytesLike, response: BytesLike, **kwargs):
         return self._set(
             {"query": _b(query), "response": _b(response), **kwargs},
             metadata=self._metadata,
+            timeout=self.timeout,
         )
 
     def get_stream(self, query: BytesLike, **kwargs) -> Iterator[GrpcStreamChunk]:
         return self._stream({"query": _b(query), **kwargs}, metadata=self._metadata)
 
     def stats(self):
-        return self._stats({}, metadata=self._metadata)
+        return self._stats({}, metadata=self._metadata, timeout=self.timeout)
 
     def invalidate(self, tenant: str = ""):
-        return self._invalidate({"tenant": tenant}, metadata=self._metadata)
+        return self._invalidate({"tenant": tenant}, metadata=self._metadata, timeout=self.timeout)
 
     def close(self) -> None:
         self._channel.close()

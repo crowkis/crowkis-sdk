@@ -261,7 +261,7 @@ const cache = new Crowkis({
   tenant: "my-app",
   token,                                       // authToken still works
 });
-const admin = new CrowkisAdmin({ baseUrl: "http://127.0.0.1:6380", token });
+const admin = new CrowkisAdmin({ baseUrl: "http://127.0.0.1:6384", token });
 ```
 
 `new CrowkisAdmin({ apiKey })` still works exactly as before (sent as `X-Crowkis-Api-Key`, which

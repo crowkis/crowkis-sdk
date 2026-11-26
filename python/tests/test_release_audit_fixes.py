@@ -279,5 +279,73 @@ class S16NotStoredIsNotSaved(unittest.TestCase):
         self.assertEqual(reply.outcome, "refused:not_stored")
 
 
+
+class FakeGrpc:
+    """Stands in for the grpcio package: records the channel target and each call's arguments."""
+
+    def __init__(self):
+        self.targets, self.calls = [], []
+
+    def insecure_channel(self, target):
+        self.targets.append(target)
+        fake = self
+
+        class Channel:
+            def unary_unary(self, path, **_):
+                return lambda request, **kw: fake.calls.append((path, kw))
+
+            def unary_stream(self, path, **_):
+                return lambda request, **kw: fake.calls.append((path, kw))
+
+            def close(self):
+                pass
+
+        return Channel()
+
+
+class S19ServerDefaults(unittest.TestCase):
+    """The dashboard is the RESP port + 1 (6384) and gRPC is + 2 (6385), as the server starts them."""
+
+    def test_admin_defaults_to_the_dashboard_port(self):
+        from crowkis import CrowkisAdmin
+
+        admin = CrowkisAdmin()
+        self.assertEqual((admin.host, admin.port), ("127.0.0.1", 6384))
+        self.assertEqual(CrowkisAdmin("http://10.0.0.5:9000").port, 9000)
+
+    def test_grpc_stub_defaults_to_the_grpc_port_and_every_call_has_a_deadline(self):
+        import sys
+
+        from crowkis.grpc_stub import CrowkisGrpcStub
+
+        fake = FakeGrpc()
+        saved = sys.modules.get("grpc")
+        sys.modules["grpc"] = fake
+        try:
+            stub = CrowkisGrpcStub(auth_token="tok")
+            stub.get("q")
+            stub.set("q", "a")
+            stub.stats()
+            stub.invalidate("t")
+            CrowkisGrpcStub("10.0.0.5:7000", timeout=2.5).get("q")
+        finally:
+            if saved is None:
+                sys.modules.pop("grpc", None)
+            else:
+                sys.modules["grpc"] = saved
+        self.assertEqual(fake.targets, ["127.0.0.1:6385", "10.0.0.5:7000"])
+        self.assertEqual([kw.get("timeout") for _, kw in fake.calls], [5.0, 5.0, 5.0, 5.0, 2.5])
+        self.assertEqual(fake.calls[0][1]["metadata"], (("x-crowkis-auth-token", "tok"),))
+
+    def test_readmes_name_the_dashboard_port(self):
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parents[2]
+        for readme in (root / "python" / "README.md", root / "node" / "README.md"):
+            text = readme.read_text()
+            self.assertNotIn("127.0.0.1:6380", text, readme)
+            self.assertNotIn("127.0.0.1:6381", text, readme)
+
+
 if __name__ == "__main__":
     unittest.main()

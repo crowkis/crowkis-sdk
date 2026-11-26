@@ -361,3 +361,22 @@ test("S21: on Free a refused tool cache read still runs the tool, and nothing is
   assert.deepStrictEqual(await agent.tool(async function weather(city) { return { city }; })("Oslo"), { city: "Oslo" });
   assert.strictEqual(client.stores, 0);
 });
+
+test("S23: the not-stored reasons remembered for warnings are capped at 64", async (t) => {
+  const warnings = [];
+  const original = process.emitWarning;
+  process.emitWarning = (message) => warnings.push(String(message));
+  t.after(() => { process.emitWarning = original; });
+  let next = "";
+  const server = await fakeServer((args) => (args[0] === "CSET" ? `+NOTSTORED ${next}\r\n` : "_\r\n"));
+  const client = new CrowkisClient({ port: server.port, maxRetries: 0 });
+  t.after(() => { client.close(); server.close(); });
+  for (let i = 0; i < 70; i += 1) {
+    next = `cap test reason ${i}`;
+    await client.cset("q", "a");
+  }
+  next = "cap test reason past the cap";
+  await client.cset("q", "a");
+  await client.cset("q", "a");
+  assert.strictEqual(warnings.filter((w) => w.includes("past the cap")).length, 2, "a reason past the cap was remembered");
+});

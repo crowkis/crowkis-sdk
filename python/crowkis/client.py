@@ -27,7 +27,7 @@ from typing import (
     Tuple,
     Union,
 )
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 BytesLike = Union[str, bytes, bytearray, memoryview]
 
@@ -1950,6 +1950,8 @@ class AsyncCrowkisClient(CrowkisClient):
         image_payload = _image_b64(kwargs.get("image"))
         if image_payload is not None:
             args += ["IMAGE", image_payload]
+        if kwargs.get("template"):
+            args += ["TEMPLATE"]
         if kwargs.get("segment"):
             args += ["SEGMENT", kwargs["segment"]]
         value = await self.execute_async(*args)
@@ -1973,6 +1975,8 @@ class AsyncCrowkisClient(CrowkisClient):
         image_payload = _image_b64(kwargs.get("image"))
         if image_payload is not None:
             args += ["IMAGE", image_payload]
+        if kwargs.get("template"):
+            args += ["TEMPLATE"]
         if kwargs.get("segment"):
             args += ["SEGMENT", kwargs["segment"]]
         return self._note_not_stored(await self.execute_async(*args))
@@ -2139,7 +2143,7 @@ class CrowkisAdmin:
         return self._request("POST", "/api/v1/invalidate", {"source_id": source_id, **extra})
 
     def flush_tenant(self, tenant_id: str) -> Dict[str, Any]:
-        return self._request("POST", f"/api/v1/tenants/{tenant_id}/flush", {})
+        return self._request("POST", f"/api/v1/tenants/{quote(tenant_id, safe='')}/flush", {})
 
     def cache_entries(self, *, tenant: Optional[str] = None, limit: int = 100) -> Dict[str, Any]:
         query = urlencode({k: v for k, v in {"tenant": tenant, "limit": limit}.items() if v is not None})

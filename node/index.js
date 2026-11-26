@@ -262,7 +262,8 @@ function warnNotStored(reply) {
   if (typeof reply !== "string" || !reply.startsWith("NOTSTORED")) return undefined;
   const reason = reply.slice("NOTSTORED".length).trim() || "no reason given";
   if (notStoredWarned.has(reason)) return reason;
-  notStoredWarned.add(reason);
+  // ponytail: reasons are the server's fixed texts; the cap only bounds a misbehaving one.
+  if (notStoredWarned.size < 64) notStoredWarned.add(reason);
   process.emitWarning(`crowkis: an answer was not cached: ${reason}`, "CrowkisWarning");
   return reason;
 }

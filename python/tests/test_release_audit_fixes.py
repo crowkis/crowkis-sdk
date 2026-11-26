@@ -511,5 +511,65 @@ class S22AsyncClientAcrossEventLoops(unittest.TestCase):
         self.assertEqual(sum(1 for c in server.commands if c[0] == "HELLO"), 1)
 
 
+
+class S23SmallFixes(unittest.TestCase):
+    def test_flush_tenant_encodes_the_tenant_id(self):
+        from unittest import mock
+
+        import crowkis.client as module
+        from crowkis import CrowkisAdmin
+
+        paths = []
+
+        class Conn:
+            def __init__(self, *a, **kw):
+                pass
+
+            def request(self, method, path, **kw):
+                paths.append(path)
+
+            def getresponse(self):
+                class R:
+                    status = 200
+
+                    def read(self):
+                        return b"{}"
+
+                    def getheader(self, name):
+                        return "application/json"
+
+                return R()
+
+            def close(self):
+                pass
+
+        with mock.patch.object(module, "HTTPConnection", Conn):
+            CrowkisAdmin(token="t").flush_tenant("acme/../other tenant?x=1")
+            CrowkisAdmin(token="t").flush_tenant("acme")
+        self.assertEqual(paths, ["/api/v1/tenants/acme%2F..%2Fother%20tenant%3Fx%3D1/flush", "/api/v1/tenants/acme/flush"])
+
+    def test_async_cget_and_cset_send_template_like_the_sync_ones(self):
+        import asyncio
+
+        from crowkis import AsyncCrowkisClient
+
+        client = AsyncCrowkisClient(tenant="t1")
+        sent = []
+
+        async def execute_async(*args):
+            sent.append(list(args))
+            return None
+
+        client.execute_async = execute_async
+        asyncio.run(client.cget_async("q", template=True, segment="en"))
+        asyncio.run(client.cset_async("q", "a", template=True))
+        asyncio.run(client.cget_async("q"))
+        self.assertEqual(sent, [
+            ["CGET", "q", "TENANT", "t1", "TEMPLATE", "SEGMENT", "en"],
+            ["CSET", "q", "a", "TENANT", "t1", "TEMPLATE"],
+            ["CGET", "q", "TENANT", "t1"],
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

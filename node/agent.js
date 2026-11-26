@@ -70,6 +70,7 @@ class Agent {
     this.audioHits = 0;
     this.audioMisses = 0;
     this._ttsStoreWarned = false;
+    this._toolStoreWarned = false;
     // The server's audio cache (Voice add-on): null until the first clip asks.
     this._audioV2 = null;
     this._audioV2RecheckAt = 0;
@@ -143,9 +144,19 @@ class Agent {
     const agent = this;
     const wrapped = async function (...args) {
       const key = stableArgs(args);
-      const cached = await agent.client.ctoolget(toolName, key, {
-        tenant: agent.tenant,
-      });
+      let store = true;
+      let cached;
+      try {
+        cached = await agent.client.ctoolget(toolName, key, {
+          tenant: agent.tenant,
+        });
+      } catch (error) {
+        // Free has no tool cache: the tool still runs, uncached.
+        if (!voiceAddonMissing(error)) throw error;
+        agent._toolNotCached(error);
+        cached = null;
+        store = false;
+      }
       if (cached !== null && cached !== undefined) {
         agent.toolHits += 1;
         const raw = Buffer.isBuffer(cached) ? cached.toString("utf8") : cached;
@@ -157,6 +168,7 @@ class Agent {
       }
       const result = await fn.apply(this, args);
       agent.toolMisses += 1;
+      if (!store) return result;
       let payload;
       try {
         payload = JSON.stringify(result);
@@ -164,14 +176,24 @@ class Agent {
         return result;
       }
       if (payload === undefined) return result;
-      await agent.client.ctoolset(toolName, key, payload, {
-        ex: ttl,
-        tenant: agent.tenant,
-      });
+      try {
+        await agent.client.ctoolset(toolName, key, payload, {
+          ex: ttl,
+          tenant: agent.tenant,
+        });
+      } catch (error) {
+        agent._toolNotCached(error);
+      }
       return result;
     };
     wrapped.crowkisToolName = toolName;
     return wrapped;
+  }
+
+  _toolNotCached(error) {
+    if (this._toolStoreWarned) return;
+    this._toolStoreWarned = true;
+    console.warn(`crowkis: a tool result was not cached: ${error.message || error}`);
   }
 
   toolStats() {

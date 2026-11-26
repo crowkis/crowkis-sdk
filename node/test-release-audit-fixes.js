@@ -328,3 +328,36 @@ test("S19: admin and gRPC default to the server's ports, gRPC calls carry a dead
   }
   assert.strictEqual(seen.calls[0].args[1].map["x-crowkis-auth-token"], "grpc-secret-token");
 });
+
+test("S21: on Free the tool's result is returned when its store is refused, said once", async (t) => {
+  const { Agent } = require("./agent.js");
+  const warned = captureWarnings(t);
+  const agent = new Agent("bot", { client: refusingStoreClient() });
+  const runs = [];
+  const weather = agent.tool(async function weather(city) { runs.push(city); return { city, t: 20 }; });
+  assert.deepStrictEqual(await weather("Oslo"), { city: "Oslo", t: 20 });
+  assert.deepStrictEqual(await weather("Pune"), { city: "Pune", t: 20 });
+  assert.deepStrictEqual(runs, ["Oslo", "Pune"]);
+  assert.strictEqual(warned.filter((w) => /tool result was not cached/.test(w)).length, 1);
+});
+
+test("S21 control: a tool's own error still rejects, and a cached result is still served", async (t) => {
+  const { Agent } = require("./agent.js");
+  captureWarnings(t);
+  const agent = new Agent("bot", { client: refusingStoreClient() });
+  await assert.rejects(agent.tool(async function broken() { throw new RangeError("no such city"); })(), RangeError);
+  const cached = new Agent("bot", { client: { ...refusingStoreClient(), async ctoolget() { return Buffer.from('{"t":5}'); } } });
+  assert.deepStrictEqual(await cached.tool(async function weather() { return { t: 99 }; })("Oslo"), { t: 5 });
+  const down = { ...refusingStoreClient(), async ctoolget() { throw new CrowkisError("connection closed"); } };
+  await assert.rejects(new Agent("bot", { client: down }).tool(async function weather() { return 1; })("Oslo"), /connection closed/);
+});
+
+test("S21: on Free a refused tool cache read still runs the tool, and nothing is written", async (t) => {
+  const { Agent } = require("./agent.js");
+  captureWarnings(t);
+  const error = "ERR ENTERPRISE Tool-call caching is an Enterprise feature.";
+  const client = { ...refusingStoreClient(error), async ctoolget() { throw new CrowkisError(error); } };
+  const agent = new Agent("bot", { client });
+  assert.deepStrictEqual(await agent.tool(async function weather(city) { return { city }; })("Oslo"), { city: "Oslo" });
+  assert.strictEqual(client.stores, 0);
+});

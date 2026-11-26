@@ -405,5 +405,73 @@ class S20AdminHttps(unittest.TestCase):
         self.assertEqual(made, [("http", "127.0.0.1", 6384), ("http", "crowkis.internal", 80)])
 
 
+
+class S21ToolStoreRefused(unittest.TestCase):
+    """On Free, CTOOLSET answers ERR ENTERPRISE: the tool's result is still returned."""
+
+    def test_the_tool_result_is_returned_and_the_refusal_logged_once(self):
+        from crowkis.agent import Agent
+
+        client = RefusingStoreClient()
+        agent = Agent("bot", client=client)
+        runs = []
+
+        @agent.tool
+        def weather(city):
+            runs.append(city)
+            return {"city": city, "t": 20}
+
+        with self.assertLogs("crowkis", "WARNING") as logs:
+            self.assertEqual(weather("Oslo"), {"city": "Oslo", "t": 20})
+            self.assertEqual(weather("Pune"), {"city": "Pune", "t": 20})
+        self.assertEqual(runs, ["Oslo", "Pune"])
+        self.assertEqual(len([r for r in logs.records if "tool result was not cached" in r.getMessage()]), 1)
+
+    def test_a_tool_error_is_still_the_callers_error(self):
+        from crowkis.agent import Agent
+
+        agent = Agent("bot", client=RefusingStoreClient())
+
+        @agent.tool
+        def broken():
+            raise KeyError("no such city")
+
+        with self.assertRaises(KeyError):
+            broken()
+
+    def test_on_free_a_refused_tool_cache_read_still_runs_the_tool(self):
+        from crowkis.agent import Agent
+
+        class Free(RefusingStoreClient):
+            def ctoolget(self, tool, args_str, *, tenant=None):
+                raise CrowkisError(self.error)
+
+        client = Free()
+        agent = Agent("bot", client=client)
+        with self.assertLogs("crowkis", "WARNING"):
+            self.assertEqual(agent.tool(lambda city: {"city": city}, name="weather")("Oslo"), {"city": "Oslo"})
+        self.assertEqual(client.stores, 0, "a refused cache is not written to")
+
+    def test_any_other_read_error_is_still_raised(self):
+        from crowkis.agent import Agent
+
+        class Down(RefusingStoreClient):
+            def ctoolget(self, tool, args_str, *, tenant=None):
+                raise CrowkisError("connection to 127.0.0.1:6383 failed after 3 attempt(s)")
+
+        with self.assertRaisesRegex(CrowkisError, "failed after"):
+            Agent("bot", client=Down()).tool(lambda city: city, name="weather")("Oslo")
+
+    def test_a_cached_tool_result_is_still_served(self):
+        from crowkis.agent import Agent
+
+        class Cached(RefusingStoreClient):
+            def ctoolget(self, tool, args_str, *, tenant=None):
+                return b'{"city": "Oslo", "t": 5}'
+
+        agent = Agent("bot", client=Cached())
+        self.assertEqual(agent.tool(lambda city: {"t": 99}, name="weather")("Oslo"), {"city": "Oslo", "t": 5})
+
+
 if __name__ == "__main__":
     unittest.main()

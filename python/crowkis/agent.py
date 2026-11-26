@@ -114,6 +114,7 @@ class Agent:
         self._audio_v2: Optional[bool] = None
         self._audio_v2_recheck_at = 0.0
         self._tts_store_warned = False
+        self._tool_store_warned = False
         self.tool_hits = 0
         self.tool_misses = 0
         self._decides: Optional[bool] = None
@@ -167,7 +168,15 @@ class Agent:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
                 key = _stable_args(args, kwargs)
-                cached = self._client.ctoolget(tool_name, key, tenant=self.tenant)
+                store = True
+                try:
+                    cached = self._client.ctoolget(tool_name, key, tenant=self.tenant)
+                except CrowkisError as err:
+                    # Free has no tool cache: the tool still runs, uncached.
+                    if not _voice_addon_missing(err):
+                        raise
+                    self._tool_not_cached(err)
+                    cached, store = None, False
                 if cached is not None:
                     self.tool_hits += 1
                     raw = cached.decode("utf8", "replace") if isinstance(cached, bytes) else cached
@@ -177,19 +186,27 @@ class Agent:
                         return raw
                 result = fn(*args, **kwargs)
                 self.tool_misses += 1
+                if not store:
+                    return result
                 try:
                     payload = json.dumps(result, default=repr)
                 except (TypeError, ValueError):
                     return result
-                self._client.ctoolset(
-                    tool_name, key, payload, ex=ttl, tenant=self.tenant
-                )
+                try:
+                    self._client.ctoolset(tool_name, key, payload, ex=ttl, tenant=self.tenant)
+                except CrowkisError as err:
+                    self._tool_not_cached(err)
                 return result
 
             wrapper.crowkis_tool_name = tool_name
             return wrapper
 
         return decorate(_fn) if _fn is not None else decorate
+
+    def _tool_not_cached(self, err: CrowkisError) -> None:
+        if not self._tool_store_warned:
+            self._tool_store_warned = True
+            _log.warning("crowkis: a tool result was not cached: %s", err)
 
     def ask(
         self,

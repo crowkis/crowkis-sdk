@@ -139,5 +139,70 @@ class S13AsyncMultiReplyCommands(unittest.IsolatedAsyncioTestCase):
             server.close()
 
 
+
+class RefusingStoreClient:
+    """No Voice add-on, and every tool-cache write fails."""
+
+    def __init__(self, error="ERR ENTERPRISE Tool-call caching is an Enterprise feature."):
+        self.error = error
+        self.stores = 0
+
+    def caudioget(self, *args, tenant=None):
+        raise CrowkisError("ERR ENTERPRISE Voice is an add-on to Crowkis Enterprise.")
+
+    def ctoolget(self, tool, args_str, *, tenant=None):
+        return None
+
+    def ctoolset(self, tool, args_str, result, *, ex=None, tenant=None):
+        self.stores += 1
+        raise CrowkisError(self.error)
+
+
+class S14FailedAudioStore(unittest.TestCase):
+    """A refused or failed audio store never ends the turn: the audio is returned, logged once."""
+
+    def test_speak_returns_the_audio_when_the_store_is_refused_and_logs_once(self):
+        from crowkis.agent import Agent
+
+        client = RefusingStoreClient()
+        agent = Agent("bot", client=client)
+        with self.assertLogs("crowkis", "WARNING") as logs:
+            self.assertEqual(agent.speak("We open at nine.", lambda t: b"audio-1", voice="aria"), b"audio-1")
+            self.assertEqual(agent.speak("We close at five.", lambda t: b"audio-2", voice="aria"), b"audio-2")
+        self.assertEqual(client.stores, 2)
+        self.assertEqual(len([r for r in logs.records if "not cached" in r.getMessage()]), 1)
+
+    def test_a_filler_turn_is_answered_when_the_store_fails(self):
+        from crowkis.agent import Agent
+        from crowkis.voice import VoiceSession
+
+        agent = Agent("bot", client=RefusingStoreClient("ERR connection reset"))
+        session = VoiceSession(agent, voice="v1", synthesise=lambda t: b"AUDIO:" + t.encode(), fillers={"hello": "Hi, how can I help?"})
+        decision = session.decide("hello")
+        self.assertEqual(decision.action, "filler")
+        self.assertEqual(decision.audio, b"AUDIO:Hi, how can I help?")
+
+    def test_a_working_store_still_caches_the_clip(self):
+        from crowkis.agent import Agent
+
+        class Working(RefusingStoreClient):
+            def ctoolset(self, tool, args_str, result, *, ex=None, tenant=None):
+                self.stores += 1
+
+        client = Working()
+        Agent("bot", client=client).speak("We open at nine.", lambda t: b"audio", voice="aria")
+        self.assertEqual(client.stores, 1)
+
+    def test_a_read_error_is_still_raised_without_fail_soft(self):
+        from crowkis.agent import Agent
+
+        class ReadFails(RefusingStoreClient):
+            def ctoolget(self, tool, args_str, *, tenant=None):
+                raise CrowkisError("ERR boom")
+
+        with self.assertRaisesRegex(CrowkisError, "boom"):
+            Agent("bot", client=ReadFails()).speak("We open at nine.", lambda t: b"audio", voice="aria")
+
+
 if __name__ == "__main__":
     unittest.main()

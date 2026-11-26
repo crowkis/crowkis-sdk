@@ -80,3 +80,51 @@ test("S13 control: ordinary commands share one connection", async (t) => {
   assert.deepStrictEqual(replies, ["answer to a", "answer to b", "answer to c"]);
   assert.strictEqual(server.sockets.length, 1);
 });
+
+function refusingStoreClient(error = "ERR ENTERPRISE Tool-call caching is an Enterprise feature.") {
+  return {
+    stores: 0,
+    async caudioget() { throw new CrowkisError("ERR ENTERPRISE Voice is an add-on to Crowkis Enterprise."); },
+    async ctoolget() { return null; },
+    async ctoolset() { this.stores += 1; throw new CrowkisError(error); },
+  };
+}
+
+function captureWarnings(t) {
+  const warned = [];
+  const original = console.warn;
+  console.warn = (...args) => warned.push(args.join(" "));
+  t.after(() => { console.warn = original; });
+  return warned;
+}
+
+test("S14: speak returns the audio when the store is refused, and says so once", async (t) => {
+  const { Agent } = require("./agent.js");
+  const warned = captureWarnings(t);
+  const client = refusingStoreClient();
+  const agent = new Agent("bot", { client });
+  assert.strictEqual(String(await agent.speak("We open at nine.", async () => Buffer.from("audio-1"), { voice: "aria" })), "audio-1");
+  assert.strictEqual(String(await agent.speak("We close at five.", async () => Buffer.from("audio-2"), { voice: "aria" })), "audio-2");
+  assert.strictEqual(client.stores, 2);
+  assert.strictEqual(warned.filter((w) => /not cached/.test(w)).length, 1);
+});
+
+test("S14: a filler turn is answered when the store fails", async (t) => {
+  const { Agent } = require("./agent.js");
+  const { VoiceSession } = require("./voice.js");
+  captureWarnings(t);
+  const agent = new Agent("bot", { client: refusingStoreClient("ERR connection reset") });
+  const session = new VoiceSession(agent, { voice: "v1", synthesise: async (text) => Buffer.from(`AUDIO:${text}`), fillers: { hello: "Hi, how can I help?" } });
+  const decision = await session.decide("hello");
+  assert.strictEqual(decision.action, "filler");
+  assert.strictEqual(String(decision.audio), "AUDIO:Hi, how can I help?");
+});
+
+test("S14 control: a working store still caches the clip, and a read error still rejects", async () => {
+  const { Agent } = require("./agent.js");
+  const working = { ...refusingStoreClient(), async ctoolset() { this.stores += 1; } };
+  await new Agent("bot", { client: working }).speak("We open at nine.", async () => Buffer.from("audio"), { voice: "aria" });
+  assert.strictEqual(working.stores, 1);
+  const readFails = { ...refusingStoreClient(), async ctoolget() { throw new CrowkisError("ERR boom"); } };
+  await assert.rejects(new Agent("bot", { client: readFails }).speak("We open.", async () => Buffer.from("a"), { voice: "aria" }), /boom/);
+});

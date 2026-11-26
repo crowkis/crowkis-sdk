@@ -69,6 +69,7 @@ class Agent {
     this.routeCounts = { cache: 0, cheap: 0, expensive: 0 };
     this.audioHits = 0;
     this.audioMisses = 0;
+    this._ttsStoreWarned = false;
     // The server's audio cache (Voice add-on): null until the first clip asks.
     this._audioV2 = null;
     this._audioV2RecheckAt = 0;
@@ -351,12 +352,19 @@ class Agent {
         const clip = Buffer.from(audio);
         storeLater(() => this.client.caudioset(text, ...labels, clip, { ex: ttl, ms, tenant: this.tenant }));
       } else {
-        await this.client.ctoolset(
-          "crowkis.tts",
-          key,
-          Buffer.from(audio).toString("base64"),
-          { ex: ttl, tenant: this.tenant }
-        );
+        try {
+          await this.client.ctoolset(
+            "crowkis.tts",
+            key,
+            Buffer.from(audio).toString("base64"),
+            { ex: ttl, tenant: this.tenant }
+          );
+        } catch (error) {
+          if (!this._ttsStoreWarned) {
+            this._ttsStoreWarned = true;
+            console.warn(`crowkis: an audio clip was not cached: ${error.message || error}`);
+          }
+        }
       }
     }
     return audio;

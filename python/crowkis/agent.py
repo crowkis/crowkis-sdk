@@ -113,6 +113,7 @@ class Agent:
         # asks, then whether this server has it.
         self._audio_v2: Optional[bool] = None
         self._audio_v2_recheck_at = 0.0
+        self._tts_store_warned = False
         self.tool_hits = 0
         self.tool_misses = 0
         self._decides: Optional[bool] = None
@@ -337,13 +338,18 @@ class Agent:
                 ms = int(len(audio) * 1000 // bytes_per_second) if bytes_per_second else None
                 _store_later(self._client.caudioset, text, *labels, bytes(audio), ex=ttl, ms=ms, tenant=self.tenant)
             else:
-                self._client.ctoolset(
-                    "crowkis.tts",
-                    key,
-                    base64.b64encode(audio).decode("ascii"),
-                    ex=ttl,
-                    tenant=self.tenant,
-                )
+                try:
+                    self._client.ctoolset(
+                        "crowkis.tts",
+                        key,
+                        base64.b64encode(audio).decode("ascii"),
+                        ex=ttl,
+                        tenant=self.tenant,
+                    )
+                except CrowkisError as err:
+                    if not self._tts_store_warned:
+                        self._tts_store_warned = True
+                        _log.warning("crowkis: an audio clip was not cached: %s", err)
         return audio
 
     def _audio_cache_usable(self, text: str, labels: tuple) -> bool:

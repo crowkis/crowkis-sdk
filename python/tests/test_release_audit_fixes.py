@@ -347,5 +347,63 @@ class S19ServerDefaults(unittest.TestCase):
             self.assertNotIn("127.0.0.1:6381", text, readme)
 
 
+
+class S20AdminHttps(unittest.TestCase):
+    """An https:// base URL is spoken over TLS; the port defaults from the scheme."""
+
+    def connections(self):
+        from unittest import mock
+
+        import crowkis.client as module
+
+        made = []
+
+        def fake(kind):
+            class Conn:
+                def __init__(self, host, port, timeout=None):
+                    made.append((kind, host, port))
+
+                def request(self, *a, **kw):
+                    pass
+
+                def getresponse(self):
+                    class R:
+                        status = 200
+
+                        def read(self):
+                            return b'{"status": "ok"}'
+
+                        def getheader(self, name):
+                            return "application/json"
+
+                    return R()
+
+                def close(self):
+                    pass
+
+            return Conn
+
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(module, "HTTPConnection", fake("http")).start()
+        mock.patch.object(module, "HTTPSConnection", fake("https"), create=True).start()
+        return made
+
+    def test_https_uses_tls_and_port_443(self):
+        from crowkis import CrowkisAdmin
+
+        made = self.connections()
+        CrowkisAdmin("https://crowkis.internal", token="t").health()
+        CrowkisAdmin("https://crowkis.internal:8443").health()
+        self.assertEqual(made, [("https", "crowkis.internal", 443), ("https", "crowkis.internal", 8443)])
+
+    def test_http_stays_plain(self):
+        from crowkis import CrowkisAdmin
+
+        made = self.connections()
+        CrowkisAdmin().health()
+        CrowkisAdmin("http://crowkis.internal").health()
+        self.assertEqual(made, [("http", "127.0.0.1", 6384), ("http", "crowkis.internal", 80)])
+
+
 if __name__ == "__main__":
     unittest.main()

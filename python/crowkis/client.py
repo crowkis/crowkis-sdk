@@ -13,7 +13,7 @@ import threading
 import time
 import warnings
 from dataclasses import dataclass
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPSConnection
 from typing import (
     Any,
     AsyncIterator,
@@ -2072,7 +2072,8 @@ class CrowkisAdmin:
             )
         parsed = urlparse(base_url)
         self.host = parsed.hostname or "127.0.0.1"
-        self.port = parsed.port or 6384
+        self.tls = parsed.scheme == "https"
+        self.port = parsed.port or (443 if self.tls else 80)
         self.token = token
         self.api_key = api_key
         self.timeout = timeout
@@ -2089,7 +2090,7 @@ class CrowkisAdmin:
                 headers["authorization"] = f"Bearer {token}"
             else:
                 headers["x-crowkis-api-key"] = token
-        conn = HTTPConnection(self.host, self.port, timeout=self.timeout)
+        conn = (HTTPSConnection if self.tls else HTTPConnection)(self.host, self.port, timeout=self.timeout)
         try:
             conn.request(method, path, body=payload, headers=headers)
             response = conn.getresponse()

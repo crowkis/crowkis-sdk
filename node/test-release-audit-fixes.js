@@ -409,3 +409,61 @@ test("S25 control: a client that never asked for RESP3 does not send HELLO", asy
   await client.ping();
   assert.strictEqual(server.commands.filter((c) => c[0] === "HELLO").length, 0);
 });
+
+// Review of S15-S25: the connection handshake (AUTH, HELLO 3) must be bounded, finish before any
+// command uses the socket, and fail as a connection failure.
+function rawServer(onCommand) {
+  const sockets = [];
+  return new Promise((resolve) => {
+    const server = net.createServer((socket) => {
+      sockets.push(socket);
+      socket.on("error", () => {});
+      socket.on("data", (chunk) => {
+        for (const part of chunk.toString().split("*").filter(Boolean)) onCommand(part.split("\r\n")[2], socket, sockets.length);
+      });
+    });
+    server.listen(0, "127.0.0.1", () => resolve({ port: server.address().port, sockets, close() { sockets.forEach((s) => s.destroy()); server.close(); } }));
+  });
+}
+
+test("S25 review: a handshake that never answers is bounded and the client reconnects", async (t) => {
+  const server = await rawServer((name, socket, nth) => {
+    if (name === "AUTH" && nth === 1) return;
+    socket.write(name === "AUTH" ? "+OK\r\n" : "+PONG\r\n");
+  });
+  const client = new CrowkisClient({ port: server.port, authToken: "tok", timeoutMs: 150, maxRetries: 1, backoffBaseMs: 0 });
+  t.after(() => { client.close(); server.close(); });
+  assert.strictEqual(await client.ping(), true);
+  assert.strictEqual(server.sockets.length, 2);
+});
+
+test("S25 review: a command issued during the handshake waits for HELLO 3", async (t) => {
+  const order = [];
+  const server = await rawServer((name, socket, nth) => {
+    order.push(`${nth}:${name}`);
+    if (name === "AUTH") setTimeout(() => socket.write("+OK\r\n"), nth === 1 ? 0 : 100);
+    else if (name === "HELLO") socket.write("%0\r\n");
+    else if (name === "PING" && nth === 1) socket.destroy();
+    else socket.write("+PONG\r\n");
+  });
+  const client = new CrowkisClient({ port: server.port, authToken: "tok", maxRetries: 2, backoffBaseMs: 0 });
+  t.after(() => { client.close(); server.close(); });
+  client.resp3 = true;
+  const first = client.ping();
+  await new Promise((r) => setTimeout(r, 40));
+  const second = client.ping();
+  assert.deepStrictEqual(await Promise.all([first, second]), [true, true]);
+  const second2 = order.filter((o) => o.startsWith("2:"));
+  assert.strictEqual(second2.indexOf("2:HELLO") < second2.indexOf("2:PING"), true, order.join(" "));
+});
+
+test("S25 review: a socket closed during HELLO is retried, not a TypeError", async (t) => {
+  const server = await rawServer((name, socket, nth) => {
+    if (nth === 1) { socket.destroy(); return; }
+    socket.write(name === "HELLO" ? "%0\r\n" : "+PONG\r\n");
+  });
+  const client = new CrowkisClient({ port: server.port, maxRetries: 2, backoffBaseMs: 0 });
+  t.after(() => { client.close(); server.close(); });
+  client.resp3 = true;
+  assert.strictEqual(await client.ping(), true);
+});

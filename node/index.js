@@ -342,19 +342,30 @@ class CrowkisClient {
         reject(new CrowkisError("connect timeout"));
       }, this.timeoutMs);
       socket.once("connect", () => {
-        clearTimeout(timer);
-        this.socket = socket;
-        this.reader = new RespReader(socket);
-        socket.once("close", () => {
-          if (this.socket === socket) this.close();
-        });
-        const reader = this.reader;
+        const reader = new RespReader(socket);
+        // The connect timer also bounds the handshake; the socket is handed to
+        // commands only once AUTH and HELLO 3 are answered.
+        const fail = (error) => {
+          clearTimeout(timer);
+          socket.destroy();
+          reject(error);
+        };
+        const ready = () => {
+          clearTimeout(timer);
+          if (socket.destroyed) return reject(new CrowkisError("connection closed"));
+          this.socket = socket;
+          this.reader = reader;
+          socket.once("close", () => {
+            if (this.socket === socket) this.close();
+          });
+          return resolve();
+        };
         // Once RESP3 was asked for, every new connection speaks it, so a retry
         // reads the same reply shapes; an old server's refusal leaves RESP2, as in Python.
         const hello = () => {
-          if (!this.resp3) return resolve();
+          if (!this.resp3) return ready();
           socket.write(encode(["HELLO", "3"]));
-          return reader.read().then(() => resolve(), () => resolve());
+          return reader.read().then(ready, (error) => (socket.destroyed ? fail(error) : ready()));
         };
         if (!this.authToken) {
           hello();
@@ -363,12 +374,9 @@ class CrowkisClient {
         socket.write(encode(["AUTH", this.authToken]));
         // A refused AUTH must not leave an unauthenticated socket behind for
         // the next command to use.
-        reader.read().then(hello, (error) => {
-          this.close();
-          reject(NO_SERVER_TOKEN.test(error.message)
-            ? new CrowkisError("the server has no CROWKIS_AUTH_TOKEN set; remove authToken or set the same token on the server")
-            : error);
-        });
+        reader.read().then(hello, (error) => fail(NO_SERVER_TOKEN.test(error.message)
+          ? new CrowkisError("the server has no CROWKIS_AUTH_TOKEN set; remove authToken or set the same token on the server")
+          : error));
       });
       socket.once("error", (error) => {
         clearTimeout(timer);

@@ -412,6 +412,13 @@ def _busy_retry_seconds(error: BaseException) -> Optional[float]:
 TRANSPORT_FAILURES = (OSError, CrowkisError, ValueError, RecursionError)
 
 
+def _retryable(exc: BaseException, sent: bool) -> bool:
+    # A timeout after the command was sent may mean it ran: sending it again could apply it twice.
+    if sent and isinstance(exc, (socket.timeout, asyncio.TimeoutError)):
+        return False
+    return getattr(exc, "retryable", True)
+
+
 def _transport_error(host: str, port: int, attempts: int, cause: BaseException) -> CrowkisError:
     if isinstance(cause, CrowkisError) and not cause.retryable:
         return cause
@@ -627,18 +634,20 @@ class CrowkisClient:
         while True:
             delay: Optional[float] = None
             reply: Any = None
+            sent = False
             self._slots.acquire()
             try:
                 conn = self._take()
                 try:
                     conn.sock.sendall(frame)
+                    sent = True
                     reply = _read_frame(conn.reader)
                 except BaseException:
                     conn.close()
                     raise
                 self._give(conn)
             except TRANSPORT_FAILURES as exc:
-                if not getattr(exc, "retryable", True) or attempt >= self.max_retries:
+                if not _retryable(exc, sent) or attempt >= self.max_retries:
                     raise _transport_error(self.host, self.port, attempt + 1, exc) from exc
                 delay = self._backoff(attempt)
             finally:
@@ -1827,12 +1836,14 @@ class AsyncCrowkisClient(CrowkisClient):
         while True:
             delay: Optional[float] = None
             reply: Any = None
+            sent = False
             async with self._slots_async():
                 try:
                     conn = await self._atake()
                     try:
                         conn.writer.write(frame)
                         await conn.writer.drain()
+                        sent = True
                         reply = await asyncio.wait_for(
                             _aread_frame(conn.reader), self.read_timeout
                         )
@@ -1841,7 +1852,7 @@ class AsyncCrowkisClient(CrowkisClient):
                         raise
                     self._agive(conn)
                 except ASYNC_TRANSPORT_FAILURES as exc:
-                    if not getattr(exc, "retryable", True) or attempt >= self.max_retries:
+                    if not _retryable(exc, sent) or attempt >= self.max_retries:
                         raise _transport_error(self.host, self.port, attempt + 1, exc) from exc
                     delay = self._backoff(attempt)
 

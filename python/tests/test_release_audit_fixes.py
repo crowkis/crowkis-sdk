@@ -571,5 +571,67 @@ class S23SmallFixes(unittest.TestCase):
         ])
 
 
+
+class S24TimedOutCommandsAreNotSentTwice(unittest.TestCase):
+    """A read timeout after the command reached the server is not retried: it may have run."""
+
+    def slow_server(self, delay):
+        import time as _time
+
+        def reply(args):
+            if args[1] == "slow":
+                _time.sleep(delay)
+            return b"+OK\r\n"
+
+        server = FakeServer(reply)
+        self.addCleanup(server.close)
+        return server
+
+    def test_sync_write_is_sent_once(self):
+        server = self.slow_server(0.4)
+        client = CrowkisClient(port=server.port, timeout=0.15, max_retries=2, backoff_base=0)
+        self.addCleanup(client.close)
+        with self.assertRaises(CrowkisError):
+            client.execute("CVOICESTAT", "slow")
+        self.assertEqual(sum(1 for c in server.commands if c[0] == "CVOICESTAT"), 1)
+        self.assertEqual(client.execute("CVOICESTAT", "fast"), "OK")
+
+    def test_async_write_is_sent_once(self):
+        import asyncio
+
+        from crowkis import AsyncCrowkisClient
+
+        server = self.slow_server(0.4)
+        client = AsyncCrowkisClient(port=server.port, timeout=0.15, max_retries=2, backoff_base=0)
+
+        async def run():
+            with self.assertRaises(CrowkisError):
+                await client.execute_async("CVOICESTAT", "slow")
+            reply = await client.execute_async("CVOICESTAT", "fast")
+            await client.aclose()
+            return reply
+
+        self.assertEqual(asyncio.run(run()), "OK")
+        self.assertEqual(sum(1 for c in server.commands if c[0] == "CVOICESTAT" and c[1] == "slow"), 1)
+
+    def test_a_connection_the_server_closed_is_still_retried(self):
+        closes = []
+
+        def reply(args):
+            if not closes:
+                closes.append(1)
+                return b""
+            return b"+PONG\r\n"
+
+        server = FakeServer(reply)
+        self.addCleanup(server.close)
+        client = CrowkisClient(port=server.port, max_retries=2, backoff_base=0)
+        self.addCleanup(client.close)
+        client.connect()
+        conn = client._pool[0]
+        conn.sock.shutdown(socket.SHUT_RD)
+        self.assertTrue(client.ping())
+
+
 if __name__ == "__main__":
     unittest.main()

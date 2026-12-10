@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/crowkis/crowkis-sdk/main/assets/banner.png" alt="Crowkis — the intelligent cache & memory for LLM apps, built in Rust" width="100%" />
+<img src="https://raw.githubusercontent.com/crowkis/crowkis-sdk/main/assets/crowkis-banner.png" alt="Crowkis" width="100%" />
 
 <p>
 <a href="https://www.npmjs.com/package/@crowkis/client"><b>npm</b></a> &nbsp;·&nbsp;
@@ -19,16 +19,14 @@
 
 ## About Crowkis
 
-Every LLM app quietly pays the same bill twice. Users ask the same questions worded a
-hundred different ways, and each rewording is billed at full price. **Crowkis is an
-intelligent, Redis-compatible cache and memory layer that sits between your app and your
-model** — it recognises when a new question *means* the same as one it has already
-answered, and serves that answer instantly, for free.
+Users ask the same question in many different words, and an LLM app pays the model for
+every one of them. Crowkis is a Redis-compatible cache and memory layer that sits between
+your app and your model. When a new question means the same as one it has already
+answered, it returns the stored answer and the model is not called.
 
-It is **model-agnostic**: you wrap the call you already make — to OpenAI, Anthropic, a
-local model, or whatever comes next — and Crowkis handles the rest. It also gives your
-agents **durable, semantic memory** that survives restarts and stays strictly isolated
-per tenant. The engine is written in Rust and ships as a single small container.
+It works with any provider: you wrap the call you already make, to OpenAI, Anthropic or a
+local model. It also gives your agents memory that survives restarts and stays separate
+for each tenant. The server is written in Rust and runs as one Docker container.
 
 This is the official **Node / TypeScript SDK**, with typings included.
 
@@ -49,7 +47,7 @@ docker run -d --name crowkis -p 127.0.0.1:6383:6383 -p 127.0.0.1:6384:6384 -e CR
 The server listens on `6383` (cache/RESP), `6384` (dashboard/HTTP), and `6385` (gRPC).
 Image → [hub.docker.com/r/crowkis/crowkis](https://hub.docker.com/r/crowkis/crowkis).
 
-## Cache any model — the wrapper
+## Cache any model with a wrapper
 
 Wrap any async function whose first argument is the prompt. It matches on **meaning**, so
 rephrased prompts hit too. The body can call *any* provider.
@@ -194,7 +192,7 @@ returns; the engine then removes the ones it makes wrong and puts the rest back:
 await agent.announce("we close at 3pm today", { lasts: 3600 });   // stays active for an hour
 ```
 
-Ask what the cache decided about a question — whether an answer is cached, how long it was
+Ask what the cache decided about a question: whether an answer is cached, how long it was
 judged to stay correct, or why it was removed:
 
 ```ts
@@ -246,7 +244,7 @@ to the model instead of being read out.
 A Crowkis server has one secret, `CROWKIS_AUTH_TOKEN`. It protects cache commands (sent as
 RESP `AUTH`) and management writes (sent as `Authorization: Bearer`); the dashboard and reads
 need nothing. There are no users or per-user API keys (removed in 0.5.2). Keep the token in a
-gitignored `.env` and pass it from your environment — never hard-code it.
+gitignored `.env` and pass it from your environment. Never hard-code it.
 
 ```bash
 # .env
@@ -292,7 +290,7 @@ Apache-2.0 licensed and safe to fork, embed, and ship.
 <tr>
 <td width="96"><img src="https://raw.githubusercontent.com/crowkis/crowkis-sdk/main/assets/founder.jpg" width="84" alt="Mohit Rohilla" /></td>
 <td>
-Built with care by <b><a href="https://github.com/itsmohitrohilla">Mohit Rohilla</a></b>, founder & creator of Crowkis — engineering the intelligent cache & memory layer for the agentic era, in Rust. 🦀
+Built with care by <b><a href="https://github.com/itsmohitrohilla">Mohit Rohilla</a></b>, founder & creator of Crowkis, engineering the intelligent cache & memory layer for the agentic era, in Rust. 🦀
 </td>
 </tr>
 </table>

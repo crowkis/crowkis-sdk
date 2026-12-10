@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/crowkis/crowkis-sdk/main/assets/banner.png" alt="Crowkis — the intelligent cache & memory for LLM apps, built in Rust" width="100%" />
+<img src="https://raw.githubusercontent.com/crowkis/crowkis-sdk/main/assets/crowkis-banner.png" alt="Crowkis" width="100%" />
 
 <p>
 <a href="https://pypi.org/project/crowkis/"><b>PyPI</b></a> &nbsp;·&nbsp;
@@ -19,15 +19,14 @@
 
 ## About Crowkis
 
-Every LLM app quietly pays the same bill twice. Users ask the same questions worded a
-hundred different ways, and each rewording is billed at full price. **Crowkis is an
-intelligent, Redis-compatible cache and memory layer that sits between your app and your
-model** — it recognises when a new question *means* the same as one already answered, and
-serves that answer instantly, for free.
+Users ask the same question in many different words, and an LLM app pays the model for
+every one of them. Crowkis is a Redis-compatible cache and memory layer that sits between
+your app and your model. When a new question means the same as one it has already
+answered, it returns the stored answer and the model is not called.
 
-Crowkis is **model-agnostic** (wrap the call you already make to any provider) and gives
-your agents **durable, semantic memory** that survives restarts and stays isolated per
-tenant. The engine is written in Rust and ships as a single small container.
+It works with any provider: you wrap the call you already make. It also gives your agents
+memory that survives restarts and stays separate for each tenant. The server is written in
+Rust and runs as one Docker container.
 
 This repository holds the **official client SDKs**.
 
@@ -38,7 +37,7 @@ This repository holds the **official client SDKs**.
 
 ## Quick start
 
-**Python** — cache any model with a decorator:
+**Python**, caching any model with a decorator:
 
 ```python
 from crowkis import Crowkis
@@ -47,7 +46,7 @@ cache = Crowkis(tenant="my-app")
 
 @cache.cached(ttl=3600)
 def answer(prompt: str) -> str:
-    return my_model(prompt)          # OpenAI, Anthropic, a local model — anything
+    return my_model(prompt)          # OpenAI, Anthropic, a local model, any of them
 
 answer("How do refunds work?")       # miss → your model runs, result cached
 answer("What's the refund process?") # semantic HIT → no model call
@@ -77,7 +76,7 @@ docker run -d --name crowkis -p 127.0.0.1:6383:6383 -p 127.0.0.1:6384:6384 -e CR
 
 ## Releasing
 
-Tag a GitHub Release and the workflows publish automatically — Python to PyPI (Trusted
+Tag a GitHub Release and the workflows publish both packages: Python to PyPI (Trusted
 Publishing) and Node to npm. See [RELEASING.md](./RELEASING.md) for the one-time setup.
 
 ## Contributing
@@ -91,7 +90,7 @@ fork, embed, and ship.
 <tr>
 <td width="96"><img src="https://raw.githubusercontent.com/crowkis/crowkis-sdk/main/assets/founder.jpg" width="84" alt="Mohit Rohilla" /></td>
 <td>
-Built with care by <b><a href="https://github.com/itsmohitrohilla">Mohit Rohilla</a></b>, founder & creator of Crowkis — engineering the intelligent cache & memory layer for the agentic era, in Rust. 🦀
+Built with care by <b><a href="https://github.com/itsmohitrohilla">Mohit Rohilla</a></b>, founder & creator of Crowkis, engineering the intelligent cache & memory layer for the agentic era, in Rust. 🦀
 </td>
 </tr>
 </table>
